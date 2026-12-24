@@ -430,7 +430,7 @@ export function TeamPageContent({ initialAbbrev }: { initialAbbrev?: string }) {
             <h3 className="text-sm font-semibold text-text-primary">Injuries</h3>
           </div>
           {injuryData.length === 0 ? (
-            <p className="text-data-sm text-text-muted">No current injuries</p>
+            <p className="text-data-sm text-text-muted">Injury data isn&apos;t available from the NHL feed</p>
           ) : (
             <div className="space-y-3">
               {injuryData.map((inj) => {

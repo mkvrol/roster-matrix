@@ -17,7 +17,7 @@ const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 
 /** Raise when a job starts writing data differently, to force one fresh run. */
-export const JOB_VERSION = 3;
+export const JOB_VERSION = 4;
 /** Functions are killed at 5 minutes, so an older "started" run is dead. */
 const RUNNING_WINDOW_MS = 6 * MINUTE;
 const RETRY_AFTER_FAILURE_MS = 30 * MINUTE;
@@ -46,6 +46,9 @@ interface RunRecord {
   result: unknown;
 }
 
+const isIncomplete = (run: RunRecord) =>
+  (run.result as { incomplete?: boolean } | null)?.incomplete === true;
+
 /** Decide from recent runs (newest first) whether an automatic run is due. */
 export function isRefreshDue(runs: RunRecord[], maxAgeMs: number, now = Date.now()): boolean {
   const latest = runs[0];
@@ -53,10 +56,12 @@ export function isRefreshDue(runs: RunRecord[], maxAgeMs: number, now = Date.now
     const age = now - latest.startedAt.getTime();
     if (latest.status === "started" && age < RUNNING_WINDOW_MS) return false;
     if (latest.status === "failed" && age < RETRY_AFTER_FAILURE_MS) return false;
+    if (isIncomplete(latest) && age < RETRY_AFTER_FAILURE_MS) return false;
   }
   const good = runs.find(
     (run) =>
       run.status === "completed" &&
+      !isIncomplete(run) &&
       ((run.result as { version?: number } | null)?.version ?? 1) >= JOB_VERSION,
   );
   return !good?.completedAt || now - good.completedAt.getTime() > maxAgeMs;

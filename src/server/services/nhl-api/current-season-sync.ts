@@ -7,6 +7,7 @@
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { CURRENT_SEASON_START, toSeasonKey } from "@/lib/season";
+import { fetchNhl } from "./nhl-fetch";
 import type { StatsSyncResult } from "./stats-sync";
 
 const NHL_STATS_API = "https://api.nhle.com/stats/rest/en";
@@ -33,29 +34,9 @@ export function bulkStatsUrl(report: string, season: string, start: number): str
 }
 
 async function fetchPage(url: string): Promise<{ data: Row[]; total: number }> {
-  let lastError = "";
-  for (let attempt = 0; attempt < 3; attempt++) {
-    if (attempt > 0) await new Promise((r) => setTimeout(r, 1000 * attempt));
-    try {
-      const res = await fetch(url, {
-        headers: { Accept: "application/json" },
-        cache: "no-store",
-        signal: AbortSignal.timeout(15000),
-      });
-      if (res.ok) {
-        const body = (await res.json()) as { data?: Row[]; total?: number };
-        if (Array.isArray(body.data)) {
-          return { data: body.data, total: body.total ?? body.data.length };
-        }
-        lastError = "unexpected response shape";
-      } else {
-        lastError = `HTTP ${res.status}`;
-      }
-    } catch (error) {
-      lastError = error instanceof Error ? error.message : String(error);
-    }
-  }
-  throw new Error(`NHL stats feed failed (${lastError}): ${url}`);
+  const body = await fetchNhl<{ data?: Row[]; total?: number }>(url);
+  if (!Array.isArray(body.data)) throw new Error(`Unexpected NHL stats response: ${url}`);
+  return { data: body.data, total: body.total ?? body.data.length };
 }
 
 async function fetchReport(report: string, season: string): Promise<Map<number, Row>> {

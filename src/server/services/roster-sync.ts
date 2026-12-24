@@ -27,6 +27,8 @@ export async function syncRosters() {
     teamChanges: 0,
     transactionsCreated: 0,
     playersReleased: 0,
+    /** Some rosters didn't download, so this run doesn't count as fresh data */
+    incomplete: false,
     errors: [] as string[],
   };
   const note = (label: string, error: unknown) =>
@@ -59,6 +61,7 @@ export async function syncRosters() {
       note(abbreviation, error);
     }
   }
+  result.incomplete = rostersLoaded < teams.length;
   if (rostersLoaded === 0) throw new Error("No NHL rosters could be loaded");
 
   for (const [playerId, entry] of Array.from(listed)) {

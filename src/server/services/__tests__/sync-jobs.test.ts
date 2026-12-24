@@ -37,6 +37,15 @@ describe("isRefreshDue", () => {
   });
 });
 
+it("retries an incomplete run after a pause", () => {
+  const partial = (minutesAgo: number) => ({
+    ...run("completed", minutesAgo),
+    result: { version: JOB_VERSION, incomplete: true },
+  });
+  expect(due(partial(5))).toBe(false);
+  expect(due(partial(31))).toBe(true);
+});
+
 describe("runJob", () => {
   beforeEach(() => {
     vi.clearAllMocks();

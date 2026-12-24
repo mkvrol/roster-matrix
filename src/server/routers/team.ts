@@ -3,7 +3,8 @@
 // Backend procedures for team overview, roster, transactions, injuries, draft picks
 // ──────────────────────────────────────────────
 
-import { committedCap, getTeamCap } from "@/server/services/cap";
+import { committedCap, getTeamCap, latestResult } from "@/server/services/cap";
+import type { PickMove } from "@/server/services/contract-sync";
 import { z } from "zod";
 import { protectedProcedure, router } from "../trpc";
 import { cleanTrades } from "@/server/services/trade-display";
@@ -290,27 +291,24 @@ export const teamRouter = router({
   getDraftPicks: protectedProcedure
     .input(z.object({ teamId: z.string() }))
     .query(async ({ input }) => {
-      const moves = await prisma.draftPick.findMany({
-        where: {
-          year: { gte: CURRENT_SEASON_END },
-          OR: [{ teamId: input.teamId }, { originalTeamId: input.teamId }],
-        },
-        orderBy: [{ year: "asc" }, { round: "asc" }],
-        include: {
-          team: { select: { abbreviation: true } },
-          originalTeam: { select: { abbreviation: true } },
-        },
-      });
-      const view = (p: (typeof moves)[number], other: string) => ({
-        id: p.id, year: p.year, round: p.round, condition: p.condition, otherTeam: other,
+      const [team, all] = await Promise.all([
+        prisma.team.findUniqueOrThrow({
+          where: { id: input.teamId },
+          select: { abbreviation: true },
+        }),
+        latestResult<PickMove[]>("cron-contract-sync", "pickMoves"),
+      ]);
+      const moves = (all ?? [])
+        .filter((p) => p.year >= CURRENT_SEASON_END)
+        .sort((a, b) => a.year - b.year || a.round - b.round)
+        .map((p, i) => ({ ...p, id: String(i) }));
+      const view = (p: (typeof moves)[number], otherTeam: string) => ({
+        id: p.id, year: p.year, round: p.round, otherTeam,
+        condition: p.conditional ? "Conditional" : null,
       });
       return {
-        acquired: moves
-          .filter((p) => p.teamId === input.teamId)
-          .map((p) => view(p, p.originalTeam.abbreviation)),
-        tradedAway: moves
-          .filter((p) => p.originalTeamId === input.teamId)
-          .map((p) => view(p, p.team.abbreviation)),
+        acquired: moves.filter((p) => p.to === team.abbreviation).map((p) => view(p, p.from)),
+        tradedAway: moves.filter((p) => p.from === team.abbreviation).map((p) => view(p, p.to)),
       };
     }),
 });

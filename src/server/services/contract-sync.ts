@@ -30,6 +30,15 @@ export interface DeadCapCharge {
   amount: number;
 }
 
+/** A future pick changing hands, by team abbreviation. */
+export interface PickMove {
+  from: string;
+  to: string;
+  year: number;
+  round: number;
+  conditional: boolean;
+}
+
 async function download(url: string): Promise<CsvRow[]> {
   const response = await fetch(url, { cache: "no-store", signal: AbortSignal.timeout(45_000) });
   if (!response.ok) throw new Error(`Contract data: ${response.status} for ${url}`);
@@ -260,20 +269,15 @@ export async function syncContracts() {
 
   // Each reported move of a future pick. Reports often leave out whose pick it
   // was, so we list the moves and don't claim to know who owns what.
-  const pickMoves: Prisma.DraftPickCreateManyInput[] = [];
+  // Kept with the run result: the DraftPick table holds one row per pick, and a
+  // team can send away two picks from the same round.
+  const pickMoves: PickMove[] = [];
   for (const row of trades) {
     const year = toInt(row.pick_year);
     const round = toInt(row.pick_round);
-    const to = teamId.get(row.receiving_team);
-    const from = teamId.get(row.from_team);
-    if (!year || !round || year < CURRENT_SEASON_END || !to || !from) continue;
-    pickMoves.push({
-      teamId: to,
-      originalTeamId: from,
-      year,
-      round,
-      condition: row.pick_conditional === "True" ? "Conditional" : null,
-    });
+    const { receiving_team: to, from_team: from } = row;
+    if (!year || !round || year < CURRENT_SEASON_END || !teamId.has(to) || !teamId.has(from)) continue;
+    pickMoves.push({ from, to, year, round, conditional: row.pick_conditional === "True" });
   }
 
   const chunks = <T>(items: T[]) =>
@@ -291,7 +295,6 @@ export async function syncContracts() {
     prisma.transaction.deleteMany({ where: { type: { not: "TRADE" } } }),
     prisma.transaction.createMany({ data: signings }),
     prisma.draftPick.deleteMany({}),
-    prisma.draftPick.createMany({ data: pickMoves }),
   ]);
 
   return {
@@ -300,7 +303,7 @@ export async function syncContracts() {
     unresolved,
     injuries: injuryRows.length,
     signings: signings.length,
-    pickMoves: pickMoves.length,
+    pickMoves,
     deadCap: deadCap(penalties, checkDead, toShortLabel(CURRENT_SEASON_START), active),
   };
 }

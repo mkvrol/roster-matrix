@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { runJob, type JobKey } from "@/server/services/sync-jobs";
+import { hasCompleted, runJob, type JobKey } from "@/server/services/sync-jobs";
 
 export const maxDuration = 300;
 
@@ -27,6 +27,8 @@ export async function POST() {
   const failed: JobKey[] = [];
   let more = false;
   for (const [key, latestStart] of ORDER) {
+    // Past seasons are scored against contracts, so don't start without them
+    if (key === "history" && !(await hasCompleted("contracts"))) continue;
     if (Date.now() - started > latestStart * 1000) {
       more = true;
       continue;

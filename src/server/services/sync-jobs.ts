@@ -39,7 +39,8 @@ async function runStats() {
 }
 
 const HISTORY_JOB = "cron-history-sync";
-const HISTORY_VERSION = 1;
+/** 2: version 1 scored seasons before the real contracts had loaded */
+const HISTORY_VERSION = 2;
 
 /** Next past season to reload from the NHL, newest first; null when all are done. */
 export function nextHistorySeason(done: Set<string>, start = CURRENT_SEASON_START): string | null {
@@ -68,6 +69,13 @@ async function runHistory() {
   return { season, stats, impact, valueScores: { processed, failed } };
 }
 
+/** New contracts change every value score, so work those out again right away. */
+async function runContracts() {
+  const result = await syncContracts();
+  const { processed, failed } = await calculateAllValueScores();
+  return { ...result, valueScores: { processed, failed } };
+}
+
 interface Job {
   jobName: string;
   maxAgeMs: number;
@@ -79,7 +87,7 @@ interface Job {
 export const JOBS = {
   cleanup: { jobName: "remove-made-up-data", maxAgeMs: Infinity, run: removeMadeUpData, version: 1 },
   rosters: { jobName: "cron-roster-sync", maxAgeMs: 12 * HOUR, run: syncRosters },
-  contracts: { jobName: "cron-contract-sync", maxAgeMs: 6 * HOUR, run: syncContracts },
+  contracts: { jobName: "cron-contract-sync", maxAgeMs: 6 * HOUR, run: runContracts },
   stats: { jobName: "cron-stats-sync", maxAgeMs: 6 * HOUR, run: runStats },
   trades: { jobName: "cron-trade-sync", maxAgeMs: 2 * HOUR, run: syncTrades },
   impact: {
@@ -126,6 +134,14 @@ export function isRefreshDue(
   // The history job reports no season once there is nothing left to load
   if ((good?.result as { season?: string | null } | null)?.season === null) return false;
   return !good?.completedAt || now - good.completedAt.getTime() > maxAgeMs;
+}
+
+export async function hasCompleted(key: JobKey): Promise<boolean> {
+  const run = await prisma.jobRun.findFirst({
+    where: { jobName: JOBS[key].jobName, status: "completed" },
+    select: { id: true },
+  });
+  return run != null;
 }
 
 /**

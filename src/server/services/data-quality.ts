@@ -225,23 +225,31 @@ export async function generateDataQualityReport(): Promise<DataQualityReport> {
     select: { completedAt: true },
   });
 
-  // Problems the last roster sync could not resolve
-  const lastRoster = await prisma.jobRun.findFirst({
-    where: { jobName: "cron-roster-sync", status: { not: "started" } },
-    orderBy: { startedAt: "desc" },
-    select: { error: true, result: true },
-  });
-  const rosterErrors =
-    (lastRoster?.result as { errors?: string[] } | null)?.errors ??
-    (lastRoster?.error ? [lastRoster.error] : []);
-  for (const message of rosterErrors.slice(0, 10)) {
-    issues.push({
-      entity: "Player",
-      id: "roster-sync",
-      field: "currentTeamId",
-      issue: message.trim().split("\n").pop()!.slice(0, 200),
-      severity: "warning",
+  // Problems from the last run of each sync job
+  for (const [entity, jobName] of [
+    ["Player", "cron-roster-sync"],
+    ["Contract", "cron-contract-sync"],
+    ["SeasonStats", "cron-stats-sync"],
+    ["Transaction", "cron-trade-sync"],
+    ["PlayerImpactStats", "cron-impact-sync"],
+    ["AdvancedStats", "cron-history-sync"],
+  ]) {
+    const last = await prisma.jobRun.findFirst({
+      where: { jobName, status: { not: "started" } },
+      orderBy: { startedAt: "desc" },
+      select: { error: true, result: true },
     });
+    const listed = (last?.result as { errors?: unknown } | null)?.errors;
+    const messages: string[] = Array.isArray(listed) ? listed : last?.error ? [last.error] : [];
+    for (const message of messages.slice(0, 10)) {
+      issues.push({
+        entity,
+        id: jobName,
+        field: "sync",
+        issue: message.trim().split("\n").pop()!.slice(0, 200),
+        severity: "warning",
+      });
+    }
   }
 
   // ── Missing Data Checks ──

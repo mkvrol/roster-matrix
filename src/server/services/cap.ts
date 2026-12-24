@@ -34,7 +34,7 @@ export interface TeamCap {
 }
 
 /** Newest completed run that has this field (a partial roster run leaves it out). */
-async function latestResult<T>(jobName: string, field: string): Promise<T | null> {
+export async function latestResult<T>(jobName: string, field: string): Promise<T | null> {
   const runs = await prisma.jobRun.findMany({
     where: { jobName, status: "completed" },
     orderBy: { startedAt: "desc" },

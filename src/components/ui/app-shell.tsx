@@ -1,6 +1,8 @@
 "use client";
 
 import { usePathname } from "next/navigation";
+import { useSession } from "next-auth/react";
+import { useAutoRefresh } from "@/lib/use-auto-refresh";
 import { Sidebar } from "./sidebar";
 import { Header } from "./header";
 import { ErrorBoundary } from "./error-boundary";
@@ -9,6 +11,8 @@ import { AIChatWidget } from "./ai-chat-widget";
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const isPublicPage = pathname === "/" || pathname === "/demo" || pathname.startsWith("/auth");
+  const { status } = useSession();
+  useAutoRefresh(!isPublicPage && status === "authenticated");
 
   if (isPublicPage) {
     return <>{children}</>;

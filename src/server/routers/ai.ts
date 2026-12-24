@@ -18,6 +18,7 @@ import {
   parseJSONReply,
 } from "../services/ai";
 import { getLatestSeason } from "../services/value-batch";
+import { parseScoutQuery } from "../services/scout-query";
 import { parseStructuredTrade } from "../services/trade-display";
 import { trackEvent } from "../services/analytics";
 
@@ -991,66 +992,18 @@ Consider value scores, AAV, age, term, position need, and cap implications. Be s
       const season = await getLatestSeason();
       const userTeamId = await getUserTeamId(ctx.session);
 
-      // ── Pre-filter: parse query for keywords to build a Prisma WHERE ──
-      const msg = input.message.toLowerCase();
-
-      const positionMap: Record<string, string[]> = {
-        center: ["C"], centres: ["C"], centers: ["C"], "1c": ["C"], "2c": ["C"], "3c": ["C"],
-        wing: ["LW", "RW"], winger: ["LW", "RW"], wingers: ["LW", "RW"],
-        "left wing": ["LW"], lw: ["LW"],
-        "right wing": ["RW"], rw: ["RW"],
-        forward: ["C", "LW", "RW"], forwards: ["C", "LW", "RW"],
-        defense: ["D"], defenseman: ["D"], defensemen: ["D"], "d-man": ["D"], dman: ["D"],
-        goalie: ["G"], goaltender: ["G"], goalies: ["G"], goaltenders: ["G"], netminder: ["G"],
-      };
-      const matchedPositions: string[] = [];
-      for (const [keyword, positions] of Object.entries(positionMap)) {
-        if (msg.includes(keyword)) {
-          for (const p of positions) {
-            if (!matchedPositions.includes(p)) matchedPositions.push(p);
-          }
-        }
-      }
-
-      // AAV range parsing (e.g., "under $5M", "below 3 million", "$4-8M")
-      let aavMax: number | undefined;
-      let aavMin: number | undefined;
-      const underMatch = msg.match(/(?:under|below|less than|max|cheaper than)\s*\$?([\d.]+)\s*(?:m|mil|million)?/i);
-      if (underMatch) aavMax = parseFloat(underMatch[1]) * 1_000_000;
-      const overMatch = msg.match(/(?:over|above|more than|at least|min)\s*\$?([\d.]+)\s*(?:m|mil|million)?/i);
-      if (overMatch) aavMin = parseFloat(overMatch[1]) * 1_000_000;
-      const rangeMatch = msg.match(/\$?([\d.]+)\s*(?:m|mil|million)?\s*[-–to]+\s*\$?([\d.]+)\s*(?:m|mil|million)?/i);
-      if (rangeMatch) {
-        aavMin = parseFloat(rangeMatch[1]) * 1_000_000;
-        aavMax = parseFloat(rangeMatch[2]) * 1_000_000;
-      }
-
-      // Age range parsing
-      let ageMax: number | undefined;
-      let ageMin: number | undefined;
-      const youngMatch = msg.match(/(?:under|below|younger than)\s*(\d{2})\s*(?:years|yrs)?/i);
-      if (youngMatch) ageMax = parseInt(youngMatch[1]);
-      const oldMatch = msg.match(/(?:over|above|older than)\s*(\d{2})\s*(?:years|yrs)?/i);
-      if (oldMatch) ageMin = parseInt(oldMatch[1]);
-      if (msg.includes("young") || msg.includes("prospect") || msg.includes("elc")) ageMax = ageMax ?? 25;
-      if (msg.includes("veteran") || msg.includes("experienced")) ageMin = ageMin ?? 30;
-
-      // Team abbreviation parsing
-      const teamAbbrevs = ["ANA","BOS","BUF","CAR","CBJ","CGY","CHI","COL","DAL","DET","EDM","FLA","LAK","MIN","MTL","NJD","NSH","NYI","NYR","OTT","PHI","PIT","SEA","SJS","STL","TBL","TOR","UTA","VAN","VGK","WPG","WSH"];
-      const matchedTeams: string[] = [];
-      for (const abbr of teamAbbrevs) {
-        if (new RegExp(`\\b${abbr}\\b`, "i").test(msg)) matchedTeams.push(abbr);
-      }
-
-      // Value filter keywords
-      let minScore: number | undefined;
-      if (msg.includes("overperform") || msg.includes("outperform") || msg.includes("great value") || msg.includes("bargain")) minScore = 70;
-      if (msg.includes("underperform") || msg.includes("overpaid") || msg.includes("bad value") || msg.includes("bad contract")) minScore = undefined; // handled below
-      let maxScore: number | undefined;
-      if (msg.includes("underperform") || msg.includes("overpaid") || msg.includes("bad value") || msg.includes("bad contract")) maxScore = 45;
-
-      // Expiring contract filter
-      const wantExpiring = msg.includes("expir") || msg.includes("ufa") || msg.includes("rental") || msg.includes("deadline");
+      // ── Pre-filter: narrow the player pool from the request text ──
+      const {
+        positions: matchedPositions,
+        teams: matchedTeams,
+        aavMin,
+        aavMax,
+        ageMin,
+        ageMax,
+        minScore,
+        maxScore,
+        expiring: wantExpiring,
+      } = parseScoutQuery(input.message);
 
       // Build Prisma where clause
       const playerWhere: Record<string, unknown> = { isActive: true };

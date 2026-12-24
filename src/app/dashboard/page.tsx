@@ -506,6 +506,11 @@ type TradeSideInfo = {
 type TradeInfo = {
   team1: TradeSideInfo;
   team2: TradeSideInfo;
+  /**
+   * Only a roster change is known, with nothing coming back. It may be a waiver
+   * claim or a signing, so it must not be presented as a trade.
+   */
+  moveOnly: boolean;
 };
 
 function getTradeInfo(tx: RecentTransaction): TradeInfo | null {
@@ -516,7 +521,9 @@ function getTradeInfo(tx: RecentTransaction): TradeInfo | null {
     const t1 = involved.team1 as TradeSideInfo | undefined;
     const t2 = involved.team2 as TradeSideInfo | undefined;
     if (t1?.abbreviation && t2?.abbreviation) {
+      const oneSided = !t1.sends?.length || !t2.sends?.length;
       return {
+        moveOnly: !involved.sourceSlug && oneSided,
         team1: {
           abbreviation: t1.abbreviation,
           name: t1.name ?? t1.abbreviation,
@@ -579,6 +586,34 @@ function LeagueTransactions() {
       <div className={cn("divide-y divide-border-subtle", needsScroll && "max-h-[480px] overflow-y-auto")}>
         {data.map((tx) => {
           const trade = getTradeInfo(tx);
+
+          if (trade?.moveOnly) {
+            const [from, to] = trade.team1.sends.length > 0
+              ? [trade.team1, trade.team2]
+              : [trade.team2, trade.team1];
+            return (
+              <div
+                key={tx.id}
+                className="flex items-center gap-1.5 py-1.5 text-data-xs transition-colors hover:bg-surface-2/50"
+              >
+                <span className="w-10 shrink-0 text-text-muted">
+                  {new Date(tx.date).toLocaleDateString("en-US", { month: "short", day: "numeric" })}
+                </span>
+                <span className="min-w-0 truncate text-text-secondary">{from.sends.join(", ")}</span>
+                <TeamLogo teamAbbrev={from.abbreviation} size="sm" />
+                <span className="font-semibold text-text-primary">{from.abbreviation}</span>
+                <span className="shrink-0 text-text-muted">→</span>
+                <TeamLogo teamAbbrev={to.abbreviation} size="sm" />
+                <span className="font-semibold text-text-primary">{to.abbreviation}</span>
+                <span
+                  className="ml-auto shrink-0 rounded bg-surface-2 px-1.5 py-0.5 text-text-muted"
+                  title="Seen as a roster change. It may be a trade, waiver claim or signing."
+                >
+                  Roster move
+                </span>
+              </div>
+            );
+          }
 
           if (trade) {
             const t1Text = formatSends(trade.team1.sends);

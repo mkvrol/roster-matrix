@@ -17,7 +17,7 @@ const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 
 /** Raise when a job starts writing data differently, to force one fresh run. */
-export const JOB_VERSION = 2;
+export const JOB_VERSION = 3;
 /** Functions are killed at 5 minutes, so an older "started" run is dead. */
 const RUNNING_WINDOW_MS = 6 * MINUTE;
 const RETRY_AFTER_FAILURE_MS = 30 * MINUTE;

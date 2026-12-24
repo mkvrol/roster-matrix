@@ -291,7 +291,17 @@ export const teamRouter = router({
         .reverse()
         .filter((tx) => !seen.has(tx.description) && !!seen.add(tx.description))
         .reverse()
-        .slice(0, 20);
+        .slice(0, 20)
+        .map((tx) =>
+          // Seen only as a roster change: could be a waiver claim or signing
+          tx.type === "TRADE" && Array.isArray(tx.playersInvolved)
+            ? {
+                ...tx,
+                type: "MOVE",
+                description: tx.description.replace(" traded from ", " moved from "),
+              }
+            : tx,
+        );
     }),
 
   // ── Current injuries ──

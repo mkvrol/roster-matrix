@@ -90,7 +90,11 @@ export async function syncRosters() {
 
   const syncOne = async ({ player, clubs }: { player: NHLRosterPlayer; clubs: string[] }) => {
     const teamId = clubs.length === 1 ? teamByAbbrev.get(clubs[0]) : undefined;
-    if (!teamId) return; // still ambiguous: leave the player where he is
+    if (!teamId) {
+      // Still ambiguous: leave the player where he is
+      note(String(player.id), `no single team (${clubs.join(", ")})`);
+      return;
+    }
     const firstName = player.firstName?.default ?? "Unknown";
     const lastName = player.lastName?.default ?? "Unknown";
     const fullName = `${firstName} ${lastName}`;
@@ -152,12 +156,19 @@ export async function syncRosters() {
   };
 
   const entries = Array.from(listed.values());
+  const retry: typeof entries = [];
   for (let i = 0; i < entries.length; i += WRITE_CONCURRENCY) {
     await Promise.all(
       entries.slice(i, i + WRITE_CONCURRENCY).map((entry) =>
-        syncOne(entry).catch((error) => note(String(entry.player.id), error)),
+        syncOne(entry).catch(() => {
+          retry.push(entry);
+        }),
       ),
     );
+  }
+  // Second try one at a time, so a busy database doesn't leave anyone behind
+  for (const entry of retry) {
+    await syncOne(entry).catch((error) => note(String(entry.player.id), error));
   }
 
   // Take players off a team once they are on no roster, have no current

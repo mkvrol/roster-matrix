@@ -225,6 +225,25 @@ export async function generateDataQualityReport(): Promise<DataQualityReport> {
     select: { completedAt: true },
   });
 
+  // Problems the last roster sync could not resolve
+  const lastRoster = await prisma.jobRun.findFirst({
+    where: { jobName: "cron-roster-sync", status: { not: "started" } },
+    orderBy: { startedAt: "desc" },
+    select: { error: true, result: true },
+  });
+  const rosterErrors =
+    (lastRoster?.result as { errors?: string[] } | null)?.errors ??
+    (lastRoster?.error ? [lastRoster.error] : []);
+  for (const message of rosterErrors.slice(0, 10)) {
+    issues.push({
+      entity: "Player",
+      id: "roster-sync",
+      field: "currentTeamId",
+      issue: message.trim().split("\n").pop()!.slice(0, 200),
+      severity: "warning",
+    });
+  }
+
   // ── Missing Data Checks ──
   const playersWithoutContracts = await prisma.player.count({
     where: {

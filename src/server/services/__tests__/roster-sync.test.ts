@@ -44,6 +44,13 @@ it("moves players, logs only unreported moves, settles double listings, adds new
   expect(r).toMatchObject({ playersUpdated: 3, playersCreated: 1, teamChanges: 3, playersReleased: 1, errors: [] });
 });
 
+it("retries a write that fails once", async () => {
+  db.player.update.mockRejectedValueOnce(new Error("busy"));
+  const r = await syncRosters();
+  expect(r.playersUpdated).toBe(3);
+  expect(r.errors).toEqual([]);
+});
+
 it("never releases anyone when a roster failed to load", async () => {
   delete rosters.DET;
   await syncRosters();

@@ -40,10 +40,10 @@ const FEATURES = [
 ] as const;
 
 const STATS = [
-  { value: "800+", label: "Players Scored" },
+  { value: "750+", label: "Players Scored" },
   { value: "32", label: "Teams Tracked" },
-  { value: "20+", label: "Years of History" },
-  { value: "Real-time", label: "Value Updates" },
+  { value: "17", label: "Seasons of NHL Data" },
+  { value: "Daily", label: "NHL Updates" },
 ] as const;
 
 export default function LandingPage() {

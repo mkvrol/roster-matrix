@@ -36,17 +36,14 @@ export interface BenchmarkAnchors {
 export interface PositionBenchmarks {
   // Shared
   corsiForPct: BenchmarkAnchors;
-  xGFPct: BenchmarkAnchors;
   goalsForPct: BenchmarkAnchors;
   relCorsiForPct: BenchmarkAnchors;
-  relXGFPct: BenchmarkAnchors;
   gpPct: BenchmarkAnchors; // GP / 82
 
   // Skater-specific
   pointsPerMillion: BenchmarkAnchors;
   warPerMillion: BenchmarkAnchors;
   shootingPct: BenchmarkAnchors;
-  ixgPer82: BenchmarkAnchors;
   ppPointsPer82: BenchmarkAnchors;
   shPointsPer82: BenchmarkAnchors;
 
@@ -85,10 +82,8 @@ export interface PositionBenchmarks {
 const FORWARD_BENCHMARKS: PositionBenchmarks = {
   // 5v5 possession
   corsiForPct:    { poor: 46.0, average: 50.0, elite: 55.0 },
-  xGFPct:         { poor: 46.0, average: 50.0, elite: 56.0 },
   goalsForPct:    { poor: 42.0, average: 50.0, elite: 58.0 },
   relCorsiForPct: { poor: -4.0, average: 0.0, elite: 4.0 },
-  relXGFPct:      { poor: -4.0, average: 0.0, elite: 5.0 },
 
   // Production per dollar — recalibrated: lower elite so star-AAV players can score well
   pointsPerMillion: { poor: 3.0, average: 7.0, elite: 12.0 },
@@ -96,7 +91,6 @@ const FORWARD_BENCHMARKS: PositionBenchmarks = {
 
   // Shooting
   shootingPct: { poor: 6.0, average: 11.0, elite: 16.0 },
-  ixgPer82:    { poor: 3.0, average: 10.0, elite: 25.0 },
 
   // Special teams
   ppPointsPer82: { poor: 3.0, average: 12.0, elite: 30.0 },
@@ -126,7 +120,7 @@ const FORWARD_BENCHMARKS: PositionBenchmarks = {
   gsaxPer60:         { poor: -0.50, average: 0.0, elite: 1.0 },
   gsaxPerMillion:    { poor: -3.0, average: 0.0, elite: 5.0 },
   qualityStartPct:   { poor: 40, average: 55, elite: 70 },
-  highDangerSavePct: { poor: 0.780, average: 0.820, elite: 0.870 },
+  highDangerSavePct: { poor: 0.750, average: 0.805, elite: 0.850 },
   gsPerMillion:      { poor: 3.0, average: 7.0, elite: 15.0 },
   winPct:            { poor: 0.40, average: 0.50, elite: 0.62 },
 
@@ -139,16 +133,13 @@ const FORWARD_BENCHMARKS: PositionBenchmarks = {
 
 const DEFENSE_BENCHMARKS: PositionBenchmarks = {
   corsiForPct:    { poor: 45.0, average: 49.5, elite: 55.5 },
-  xGFPct:         { poor: 45.0, average: 49.5, elite: 56.0 },
   goalsForPct:    { poor: 42.0, average: 50.0, elite: 58.0 },
   relCorsiForPct: { poor: -4.0, average: 0.0, elite: 5.0 },
-  relXGFPct:      { poor: -4.0, average: 0.0, elite: 5.0 },
 
   pointsPerMillion: { poor: 2.0, average: 5.0, elite: 10.0 },
   warPerMillion:    { poor: 0.05, average: 0.25, elite: 0.60 },
 
   shootingPct: { poor: 3.0, average: 5.5, elite: 9.0 },
-  ixgPer82:    { poor: 1.0, average: 5.0, elite: 15.0 },
 
   ppPointsPer82: { poor: 2.0, average: 8.0, elite: 25.0 },
   shPointsPer82: { poor: 0.0, average: 1.5, elite: 5.0 },
@@ -174,7 +165,7 @@ const DEFENSE_BENCHMARKS: PositionBenchmarks = {
   gsaxPer60:         { poor: -0.5, average: 0.0, elite: 1.0 },
   gsaxPerMillion:    { poor: -3.0, average: 0.0, elite: 5.0 },
   qualityStartPct:   { poor: 40, average: 55, elite: 70 },
-  highDangerSavePct: { poor: 0.780, average: 0.820, elite: 0.870 },
+  highDangerSavePct: { poor: 0.750, average: 0.805, elite: 0.850 },
   gsPerMillion:      { poor: 3, average: 7, elite: 15 },
   winPct:            { poor: 0.40, average: 0.50, elite: 0.62 },
 
@@ -191,21 +182,18 @@ const GOALIE_BENCHMARKS: PositionBenchmarks = {
   gsaxPer60:         { poor: -0.50, average: 0.0, elite: 1.0 },
   gsaxPerMillion:    { poor: -2.0, average: 0.5, elite: 4.0 },
   qualityStartPct:   { poor: 38, average: 53, elite: 68 },
-  highDangerSavePct: { poor: 0.790, average: 0.830, elite: 0.875 },
+  highDangerSavePct: { poor: 0.750, average: 0.805, elite: 0.850 },
   gsPerMillion:      { poor: 3.0, average: 7.0, elite: 15.0 },
   winPct:            { poor: 0.40, average: 0.52, elite: 0.65 },
   gpPct:             { poor: 0.30, average: 0.55, elite: 0.75 }, // GP / 82 for goalies
 
   // Unused by goalies — neutral values
   corsiForPct:      { poor: 46, average: 50, elite: 55 },
-  xGFPct:           { poor: 46, average: 50, elite: 55 },
   goalsForPct:      { poor: 42, average: 50, elite: 58 },
   relCorsiForPct:   { poor: -4, average: 0, elite: 4 },
-  relXGFPct:        { poor: -4, average: 0, elite: 4 },
   pointsPerMillion: { poor: 0, average: 0, elite: 0 },
   warPerMillion:    { poor: 0, average: 0, elite: 0 },
   shootingPct:      { poor: 0, average: 0, elite: 0 },
-  ixgPer82:         { poor: 0, average: 0, elite: 0 },
   ppPointsPer82:    { poor: 0, average: 0, elite: 0 },
   shPointsPer82:    { poor: 0, average: 0, elite: 0 },
   goalsPer60:       { poor: 0, average: 0, elite: 0 },
@@ -381,7 +369,7 @@ export function estimateSkaterWAR(
   points: number,
   plusMinus: number,
   cfPct: number | undefined,
-  xgfPct: number | undefined,
+  ffPct: number | undefined,
   toi: number,
   isDefenseman: boolean,
 ): number {
@@ -393,7 +381,7 @@ export function estimateSkaterWAR(
 
   // Possession component: driving play
   const cfBonus = cfPct != null ? (cfPct - 50) * 0.06 : 0;
-  const xgBonus = xgfPct != null ? (xgfPct - 50) * 0.04 : 0;
+  const ffBonus = ffPct != null ? (ffPct - 50) * 0.04 : 0;
 
   // Plus/minus per game as a rough on-ice impact
   const pmPer82 = (plusMinus / games) * 82;
@@ -405,7 +393,7 @@ export function estimateSkaterWAR(
   // Positional adjustment: defensemen provide structural value
   const posBonus = isDefenseman ? 0.5 : 0;
 
-  return Math.max(0, offWar + cfBonus + xgBonus + pmWar + toiBonus + posBonus);
+  return Math.max(0, offWar + cfBonus + ffBonus + pmWar + toiBonus + posBonus);
 }
 
 export function estimateGoalieWAR(

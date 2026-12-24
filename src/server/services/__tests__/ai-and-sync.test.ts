@@ -7,10 +7,12 @@ const db = vi.hoisted(() => ({
   goalieStats: { upsert: vi.fn() },
 }));
 vi.mock("@/lib/prisma", () => ({ prisma: db }));
+// Its own tests cover it, and it would add 15 throttled requests here
+vi.mock("../nhl-api/advanced-sync", () => ({ syncAdvancedStats: vi.fn(), FIRST_ADVANCED_SEASON: "20092010" }));
 
 import { extractText, parseJSONReply } from "../ai";
 import { bulkStatsUrl, lastTeam, syncCurrentSeasonStats } from "../nhl-api/current-season-sync";
-import { pickCurrentContract } from "../value-batch";
+import { pickContract } from "../value-batch";
 import {
   CURRENT_SEASON_START, formatSeasonLabel, getCapCeiling, getSeasonStartYear, toSeasonKey,
 } from "@/lib/season";
@@ -43,13 +45,14 @@ describe("AI replies", () => {
   });
 });
 
-it("falls back to the last contract when no current one is on file", () => {
+it("uses the contract covering the season, never an expired or future one", () => {
   const y = CURRENT_SEASON_START;
   const old = { startYear: y - 3, endYear: y };
   const now = { startYear: y - 1, endYear: y + 2 };
   const future = { startYear: y + 1, endYear: y + 5 };
-  expect(pickCurrentContract([future, now, old])).toBe(now);
-  expect(pickCurrentContract([future, old])).toBe(old);
+  expect(pickContract([future, now, old])).toBe(now);
+  expect(pickContract([future, old])).toBeUndefined();
+  expect(pickContract([future, now, old], y - 2)).toBe(old);
 });
 
 describe("syncCurrentSeasonStats", () => {

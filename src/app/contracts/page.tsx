@@ -824,7 +824,7 @@ function GoalieMarketTab() {
               <SortHeader field="gamesPlayed" label="GP/GS" width="70px" align="right" />
               <SortHeader field="savePercentage" label="SV%" width="70px" align="right" />
               <SortHeader field="goalsAgainstAvg" label="GAA" width="65px" align="right" />
-              <SortHeader field="goalsAboveExpected" label="GSAx" width="70px" align="right" />
+              <SortHeader field="goalsAboveExpected" label="GSAA" width="70px" align="right" />
               <SortHeader field="qualityStartPct" label="QS%" width="65px" align="right" />
               <SortHeader field="highDangerSavePct" label="HD SV%" width="80px" align="right" />
               <SortHeader field="aav" label="AAV" width="90px" align="right" />

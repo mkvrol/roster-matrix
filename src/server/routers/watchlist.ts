@@ -91,6 +91,7 @@ export const watchlistRouter = router({
                     select: { abbreviation: true },
                   },
                   contracts: {
+                    where: { status: "ACTIVE" },
                     orderBy: { startYear: "desc" as const },
                     take: 1,
                     select: { aav: true },

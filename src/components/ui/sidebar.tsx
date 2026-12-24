@@ -40,7 +40,7 @@ const navItems = [
   { href: "/compare", label: "Compare", icon: GitCompareArrows },
   { href: "/watchlist", label: "Watch Lists", icon: Star, tourId: "nav-watchlist" },
   { href: "/reports", label: "Reports", icon: ClipboardList },
-  { href: "/admin", label: "Admin", icon: Shield },
+  { href: "/admin", label: "Admin", icon: Shield, adminOnly: true },
   { href: "/admin/analytics", label: "Analytics", icon: BarChart3, adminOnly: true },
   { href: "/settings", label: "Settings", icon: Settings },
 ];

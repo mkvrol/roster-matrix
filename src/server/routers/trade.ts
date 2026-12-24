@@ -3,6 +3,7 @@
 // Backend procedures for the trade simulation tool
 // ──────────────────────────────────────────────
 
+import { committedCap, getTeamCap } from "@/server/services/cap";
 import { z } from "zod";
 import type { Prisma } from "@prisma/client";
 import { protectedProcedure, router } from "../trpc";
@@ -74,6 +75,7 @@ export const tradeRouter = router({
           birthDate: true,
           currentTeam: { select: { id: true, abbreviation: true } },
           contracts: {
+            where: { status: "ACTIVE" },
             orderBy: { startYear: "desc" as const },
             take: 1,
             select: { aav: true, endYear: true, hasNTC: true, hasNMC: true },
@@ -138,32 +140,14 @@ export const tradeRouter = router({
   getTeamCap: protectedProcedure
     .input(z.object({ teamId: z.string() }))
     .query(async ({ input }) => {
-      const contracts = await prisma.contract.findMany({
-        where: {
-          player: { currentTeamId: input.teamId },
-          startYear: { lte: CURRENT_SEASON_START },
-          endYear: { gte: CURRENT_SEASON_END },
-        },
-        select: { aav: true, endYear: true },
-      });
-
-      const capHit = contracts.reduce((s, c) => s + Number(c.aav), 0);
-
-      // Projected next year
-      const nextYearContracts = contracts.filter(
-        (c) => c.endYear > CURRENT_SEASON_END,
-      );
-      const projectedNextYear = nextYearContracts.reduce(
-        (s, c) => s + Number(c.aav),
-        0,
-      );
+      const cap = await getTeamCap(input.teamId);
 
       return {
-        capHit,
+        capHit: cap.totalCapHit,
         capCeiling: SALARY_CAP,
-        capSpace: SALARY_CAP - capHit,
-        projectedNextYear,
-        contractCount: contracts.length,
+        capSpace: cap.capSpace,
+        projectedNextYear: committedCap(cap, CURRENT_SEASON_END + 1),
+        contractCount: cap.players.length,
       };
     }),
 
@@ -235,6 +219,7 @@ export const tradeRouter = router({
           position: true,
           birthDate: true,
           contracts: {
+            where: { status: "ACTIVE" },
             orderBy: { startYear: "desc" as const },
             take: 1,
             select: { aav: true, endYear: true, hasNTC: true, hasNMC: true },
@@ -304,6 +289,7 @@ export const tradeRouter = router({
             select: { id: true, abbreviation: true, name: true },
           },
           contracts: {
+            where: { status: "ACTIVE" },
             orderBy: { startYear: "desc" as const },
             take: 1,
             select: { aav: true, endYear: true, hasNTC: true, hasNMC: true },
@@ -356,6 +342,10 @@ export const tradeRouter = router({
           position: string;
           aav: number;
           valueScore: number;
+          age: number;
+          yearsRemaining: number;
+          hasNTC: boolean;
+          hasNMC: boolean;
         }>;
         teamBGives: Array<{
           playerId: string;
@@ -363,6 +353,10 @@ export const tradeRouter = router({
           position: string;
           aav: number;
           valueScore: number;
+          age: number;
+          yearsRemaining: number;
+          hasNTC: boolean;
+          hasNMC: boolean;
         }>;
         teamBId: string;
         teamBName: string;
@@ -370,6 +364,15 @@ export const tradeRouter = router({
         netValueChange: number;
       }> = [];
 
+      const details = (p: {
+        birthDate: Date | null;
+        contracts: { endYear: number; hasNTC: boolean; hasNMC: boolean }[];
+      }) => ({
+        age: getAge(p.birthDate),
+        yearsRemaining: Math.max(0, p.contracts[0].endYear - CURRENT_SEASON_END),
+        hasNTC: p.contracts[0].hasNTC,
+        hasNMC: p.contracts[0].hasNMC,
+      });
       const usedExpendable = new Set<string>();
 
       for (const target of movable) {
@@ -403,6 +406,7 @@ export const tradeRouter = router({
                 position: match.position,
                 aav: matchAAV,
                 valueScore: matchScore,
+                ...details(match),
               },
             ],
             teamBGives: [
@@ -412,6 +416,7 @@ export const tradeRouter = router({
                 position: target.position,
                 aav: targetAAV,
                 valueScore: targetScore,
+                ...details(target),
               },
             ],
             teamBId: target.currentTeam?.id ?? "",

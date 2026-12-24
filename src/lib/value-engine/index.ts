@@ -55,7 +55,6 @@ export interface SkaterStatsInput {
 export interface AdvancedStatsInput {
   corsiForPct?: number;
   fenwickForPct?: number;
-  xGFPct?: number;
   goalsForPct?: number;
   offensiveZoneStartPct?: number;
   defensiveZoneStartPct?: number;

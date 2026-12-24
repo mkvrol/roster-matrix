@@ -10,11 +10,8 @@ import {
   User,
   Bell,
   Monitor,
-  Database,
   Check,
   Pencil,
-  Copy,
-  Key,
 } from "lucide-react";
 
 // ── Main page ──
@@ -35,7 +32,6 @@ export default function SettingsPage() {
           title="Display"
           description="Theme, data density, and stat display preferences"
         />
-        <ApiKeySection />
       </div>
     </div>
   );
@@ -439,112 +435,6 @@ function ToggleRow({
           )}
         />
       </button>
-    </div>
-  );
-}
-
-// ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-// API Key Management Section
-// ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-
-function generateRandomKey(): string {
-  const chars = "abcdefghijklmnopqrstuvwxyz0123456789";
-  let key = "ci_";
-  for (let i = 0; i < 32; i++) {
-    key += chars[Math.floor(Math.random() * chars.length)];
-  }
-  return key;
-}
-
-function maskKey(key: string): string {
-  if (key.length <= 10) return key;
-  return key.slice(0, 3) + "****…****" + key.slice(-4);
-}
-
-function ApiKeySection() {
-  const [apiKey, setApiKey] = useState<string | null>(null);
-  const [createdAt, setCreatedAt] = useState<Date | null>(null);
-  const [copied, setCopied] = useState(false);
-  const [showFull, setShowFull] = useState(false);
-
-  const handleGenerate = () => {
-    const key = generateRandomKey();
-    setApiKey(key);
-    setCreatedAt(new Date());
-    setShowFull(true);
-  };
-
-  const handleCopy = async () => {
-    if (!apiKey) return;
-    await navigator.clipboard.writeText(apiKey);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
-  };
-
-  return (
-    <div className="rounded-md border border-border-subtle bg-surface-1 p-4">
-      <div className="flex items-center gap-3">
-        <Database className="h-4 w-4 shrink-0 text-text-muted" />
-        <div className="flex-1">
-          <h3 className="text-sm font-medium text-text-primary">API Key</h3>
-          <p className="mt-1 text-data-sm text-text-muted">
-            Manage your API key for programmatic access
-          </p>
-        </div>
-      </div>
-      <div className="mt-4 space-y-3 border-t border-border-subtle pt-4">
-        {apiKey ? (
-          <>
-            <div className="flex items-center gap-2">
-              <div className="flex-1 rounded border border-border-subtle bg-surface-2 px-3 py-2">
-                <code
-                  className="cursor-pointer text-data-sm text-text-primary"
-                  onClick={() => setShowFull(!showFull)}
-                >
-                  {showFull ? apiKey : maskKey(apiKey)}
-                </code>
-              </div>
-              <button
-                onClick={handleCopy}
-                className="flex items-center gap-1.5 rounded px-3 py-2 text-data-sm text-text-muted transition-colors hover:bg-surface-2 hover:text-text-secondary"
-              >
-                {copied ? (
-                  <>
-                    <Check className="h-3.5 w-3.5" />
-                    Copied
-                  </>
-                ) : (
-                  <>
-                    <Copy className="h-3.5 w-3.5" />
-                    Copy
-                  </>
-                )}
-              </button>
-            </div>
-            {createdAt && (
-              <p className="text-data-xs text-text-muted">
-                Created {createdAt.toLocaleDateString()} at{" "}
-                {createdAt.toLocaleTimeString()}
-              </p>
-            )}
-            <button
-              onClick={handleGenerate}
-              className="flex items-center gap-1.5 rounded px-3 py-2 text-data-sm text-text-muted transition-colors hover:bg-surface-2 hover:text-text-secondary"
-            >
-              <Key className="h-3.5 w-3.5" />
-              Generate New Key
-            </button>
-          </>
-        ) : (
-          <button
-            onClick={handleGenerate}
-            className="flex items-center gap-1.5 rounded bg-accent px-4 py-2 text-data-sm font-medium text-white transition-colors hover:bg-accent/90"
-          >
-            <Key className="h-3.5 w-3.5" />
-            Generate API Key
-          </button>
-        )}
-      </div>
     </div>
   );
 }

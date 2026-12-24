@@ -7,6 +7,7 @@
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { CURRENT_SEASON_START, toSeasonKey } from "@/lib/season";
+import { syncAdvancedStats } from "./advanced-sync";
 import { fetchNhl } from "./nhl-fetch";
 import type { StatsSyncResult } from "./stats-sync";
 
@@ -14,10 +15,10 @@ const NHL_STATS_API = "https://api.nhle.com/stats/rest/en";
 const PAGE_SIZE = 100;
 const WRITE_CONCURRENCY = 10;
 
-type Row = Record<string, unknown> & { playerId: number };
+export type Row = Record<string, unknown> & { playerId: number };
 
-const num = (v: unknown): number => (typeof v === "number" ? v : 0);
-const optDec = (v: unknown, scale = 1, places = 2): Prisma.Decimal | null =>
+export const num = (v: unknown): number => (typeof v === "number" ? v : 0);
+export const optDec = (v: unknown, scale = 1, places = 2): Prisma.Decimal | null =>
   typeof v === "number" ? new Prisma.Decimal((v * scale).toFixed(places)) : null;
 
 export function bulkStatsUrl(report: string, season: string, start: number): string {
@@ -33,13 +34,13 @@ export function bulkStatsUrl(report: string, season: string, start: number): str
   return `${NHL_STATS_API}/${report}?${params.toString().replace(/\+/g, "%20")}`;
 }
 
-async function fetchPage(url: string): Promise<{ data: Row[]; total: number }> {
+export async function fetchPage(url: string): Promise<{ data: Row[]; total: number }> {
   const body = await fetchNhl<{ data?: Row[]; total?: number }>(url);
   if (!Array.isArray(body.data)) throw new Error(`Unexpected NHL stats response: ${url}`);
   return { data: body.data, total: body.total ?? body.data.length };
 }
 
-async function fetchReport(report: string, season: string): Promise<Map<number, Row>> {
+export async function fetchReport(report: string, season: string): Promise<Map<number, Row>> {
   const rows = new Map<number, Row>();
   for (let start = 0; ; start += PAGE_SIZE) {
     const { data, total } = await fetchPage(bulkStatsUrl(report, season, start));
@@ -48,7 +49,7 @@ async function fetchReport(report: string, season: string): Promise<Map<number, 
   }
 }
 
-async function inBatches<T>(items: T[], fn: (item: T) => Promise<void>): Promise<void> {
+export async function inBatches<T>(items: T[], fn: (item: T) => Promise<void>): Promise<void> {
   for (let i = 0; i < items.length; i += WRITE_CONCURRENCY) {
     await Promise.all(items.slice(i, i + WRITE_CONCURRENCY).map(fn));
   }
@@ -61,13 +62,21 @@ export function lastTeam(teamAbbrevs: unknown): string | null {
 }
 
 export async function syncCurrentSeasonStats(): Promise<StatsSyncResult & { season: string }> {
-  let season = toSeasonKey(CURRENT_SEASON_START);
-  let skaters = await fetchReport("skater/summary", season);
-  if (skaters.size === 0) {
-    // July to September: the new league year has started but no games yet.
-    season = toSeasonKey(CURRENT_SEASON_START - 1);
-    skaters = await fetchReport("skater/summary", season);
-  }
+  const season = toSeasonKey(CURRENT_SEASON_START);
+  const skaters = await fetchReport("skater/summary", season);
+  // July to September: the new league year has started but no games yet.
+  return skaters.size > 0
+    ? syncSeasonStats(season, skaters)
+    : syncSeasonStats(toSeasonKey(CURRENT_SEASON_START - 1));
+}
+
+/** Basic and advanced numbers for one season, straight from the NHL's reports. */
+export async function syncSeasonStats(
+  season: string,
+  loaded?: Map<number, Row>,
+): Promise<StatsSyncResult & { season: string }> {
+  const skaters = loaded ?? (await fetchReport("skater/summary", season));
+  if (skaters.size === 0) throw new Error(`NHL has no skater stats for ${season}`);
 
   const [realtime, powerPlay, penaltyKill, goalies, players, teams] = await Promise.all([
     fetchReport("skater/realtime", season),
@@ -190,6 +199,8 @@ export async function syncCurrentSeasonStats(): Promise<StatsSyncResult & { seas
       fail(g, error);
     }
   });
+
+  await syncAdvancedStats(season, skaters, powerPlay, penaltyKill, goalies, playerByNhlId, teamIdFor);
 
   console.log(
     `[Stats Sync] ${season}: ${result.skaterStats} skaters, ${result.goalieStats} goalies, ${result.skipped} not in DB, ${result.errors} errors`,

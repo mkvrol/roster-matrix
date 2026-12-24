@@ -145,6 +145,7 @@ export const reportRouter = router({
         include: {
           currentTeam: true,
           contracts: {
+            where: { status: "ACTIVE" },
             orderBy: { startYear: "desc" as const },
             take: 1,
           },
@@ -326,7 +327,7 @@ export const reportRouter = router({
               corsiForPct: advanced.corsiForPct
                 ? Number(advanced.corsiForPct)
                 : undefined,
-              xGFPct: advanced.xGFPct ? Number(advanced.xGFPct) : undefined,
+              fenwickForPct: advanced.fenwickForPct ? Number(advanced.fenwickForPct) : undefined,
               goalsForPct: advanced.goalsForPct
                 ? Number(advanced.goalsForPct)
                 : undefined,
@@ -439,7 +440,7 @@ export const reportRouter = router({
               corsiForPct: advanced.corsiForPct
                 ? Number(advanced.corsiForPct)
                 : null,
-              xGFPct: advanced.xGFPct ? Number(advanced.xGFPct) : null,
+              fenwickForPct: advanced.fenwickForPct ? Number(advanced.fenwickForPct) : null,
               goalsForPct: advanced.goalsForPct
                 ? Number(advanced.goalsForPct)
                 : null,

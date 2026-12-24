@@ -191,7 +191,7 @@ export async function GET(request: NextRequest) {
     <div class="stats-grid">
       ${valueScore?.estimatedWAR != null ? `<div class="stat-box"><div class="label">Est. WAR</div><div class="value">${Number(valueScore.estimatedWAR).toFixed(1)}</div></div>` : ""}
       ${advanced?.corsiForPct != null ? `<div class="stat-box"><div class="label">CF%</div><div class="value">${Number(advanced.corsiForPct).toFixed(1)}%</div></div>` : ""}
-      ${advanced?.xGFPct != null ? `<div class="stat-box"><div class="label">xGF%</div><div class="value">${Number(advanced.xGFPct).toFixed(1)}%</div></div>` : ""}
+      ${advanced?.fenwickForPct != null ? `<div class="stat-box"><div class="label">FF%</div><div class="value">${Number(advanced.fenwickForPct).toFixed(1)}%</div></div>` : ""}
       ${advanced?.goalsForPct != null ? `<div class="stat-box"><div class="label">GF%</div><div class="value">${Number(advanced.goalsForPct).toFixed(1)}%</div></div>` : ""}
     </div>
   </div>

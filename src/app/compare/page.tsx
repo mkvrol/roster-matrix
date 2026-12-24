@@ -525,8 +525,8 @@ function StatComparisonTable({ players }: { players: ComparisonPlayer[] }) {
         format: (v) => v.toFixed(1),
       },
       {
-        label: "xGF%",
-        values: players.map((p) => p.advancedStats?.xGFPct ?? null),
+        label: "FF%",
+        values: players.map((p) => p.advancedStats?.fenwickForPct ?? null),
         higherIsBetter: true,
         format: (v) => v.toFixed(1),
       },

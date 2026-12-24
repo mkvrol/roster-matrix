@@ -4,6 +4,12 @@ import { useState, useEffect } from "react";
 import { signIn, useSession } from "next-auth/react";
 import { useRouter } from "next/navigation";
 
+/** The page the visitor asked for. Only paths on this site are followed. */
+function destination(): string {
+  const next = new URLSearchParams(window.location.search).get("next") ?? "";
+  return /^\/[^/\\]/.test(next) ? next : "/dashboard";
+}
+
 export default function DemoPage() {
   const router = useRouter();
   const { status } = useSession();
@@ -11,7 +17,7 @@ export default function DemoPage() {
 
   useEffect(() => {
     if (status === "authenticated") {
-      router.replace("/dashboard");
+      router.replace(destination());
       return;
     }
     if (status === "loading") return;
@@ -23,9 +29,9 @@ export default function DemoPage() {
       redirect: false,
     }).then((result) => {
       if (result?.error) {
-        setError("Demo account not available. Please run the database seed.");
+        setError("Free access is unavailable right now. Please try again in a minute.");
       } else {
-        router.replace("/dashboard");
+        router.replace(destination());
       }
     });
   }, [status, router]);
@@ -34,14 +40,14 @@ export default function DemoPage() {
     <div className="flex min-h-screen items-center justify-center bg-surface-0">
       <div className="flex flex-col items-center gap-4">
         <div className="flex h-14 w-14 items-center justify-center rounded-lg bg-accent text-xl font-bold text-white">
-          CV
+          RM
         </div>
         {error ? (
           <p className="text-data-sm text-danger">{error}</p>
         ) : (
           <>
             <div className="h-5 w-5 animate-spin rounded-full border-2 border-text-muted border-t-accent" />
-            <p className="text-data-sm text-text-muted">Launching demo…</p>
+            <p className="text-data-sm text-text-muted">Opening Roster Matrix…</p>
           </>
         )}
       </div>

@@ -4,6 +4,8 @@ import { useEffect } from "react";
 import { trpc } from "@/lib/trpc";
 
 const RECHECK_MS = 60 * 60 * 1000;
+/** Safety stop for the "something is still waiting" loop. */
+const MAX_PASSES = 30;
 
 /**
  * Keeps NHL data current without anyone pressing a button. The server decides
@@ -18,10 +20,13 @@ export function useAutoRefresh(enabled: boolean) {
     let cancelled = false;
     const refresh = async () => {
       try {
-        const res = await fetch("/api/refresh", { method: "POST" });
-        if (!res.ok) return;
-        const { updated } = (await res.json()) as { updated: string[] };
-        if (!cancelled && updated.length > 0) await utils.invalidate();
+        for (let pass = 0; pass < MAX_PASSES && !cancelled; pass++) {
+          const res = await fetch("/api/refresh", { method: "POST" });
+          if (!res.ok) return;
+          const { updated, more } = (await res.json()) as { updated: string[]; more?: boolean };
+          if (!cancelled && updated.length > 0) await utils.invalidate();
+          if (!more || updated.length === 0) return;
+        }
       } catch {
         // Offline or signed out: the next visit tries again
       }

@@ -29,6 +29,8 @@ export async function syncRosters() {
     playersReleased: 0,
     /** Some rosters didn't download, so this run doesn't count as fresh data */
     incomplete: false,
+    /** NHL ids of everyone on a roster, only when all rosters downloaded */
+    rosterIds: undefined as number[] | undefined,
     errors: [] as string[],
   };
   const note = (label: string, error: unknown) =>
@@ -179,6 +181,7 @@ export async function syncRosters() {
   // contract stay. Needs every roster, or a failed download would look like
   // a whole team being released.
   if (rostersLoaded === teams.length) {
+    result.rosterIds = Array.from(listed.keys());
     const season = toSeasonKey(CURRENT_SEASON_START);
     const { count } = await prisma.player.updateMany({
       where: {

@@ -3,6 +3,7 @@
 // Backend procedures for league overview + contracts pages
 // ──────────────────────────────────────────────
 
+import { getTeamCaps } from "@/server/services/cap";
 import { z } from "zod";
 import { protectedProcedure, router } from "../trpc";
 import { prisma } from "@/lib/prisma";
@@ -99,17 +100,10 @@ export const leagueRouter = router({
       },
     });
 
+    const caps = await getTeamCaps();
     const result = await Promise.all(
       teams.map(async (team) => {
-        const [contracts, scores] = await Promise.all([
-          prisma.contract.findMany({
-            where: {
-              player: { currentTeamId: team.id },
-              status: "ACTIVE",
-            },
-            select: { aav: true },
-          }),
-          prisma.playerValueScore.findMany({
+        const scores = await prisma.playerValueScore.findMany({
             where: {
               season,
               player: { currentTeamId: team.id },
@@ -117,13 +111,9 @@ export const leagueRouter = router({
             orderBy: { calculatedAt: "desc" },
             distinct: ["playerId"],
             select: { overallScore: true },
-          }),
-        ]);
+          });
 
-        const totalCap = contracts.reduce(
-          (s, c) => s + Number(c.aav),
-          0,
-        );
+        const totalCap = caps.get(team.id)?.totalCapHit ?? 0;
         const scoreValues = scores.map((s) => s.overallScore);
         const avgScore =
           scoreValues.length > 0
@@ -165,6 +155,7 @@ export const leagueRouter = router({
           select: {
             position: true,
             contracts: {
+              where: { status: "ACTIVE" },
               orderBy: { startYear: "desc" as const },
               take: 1,
               select: { aav: true },
@@ -179,7 +170,7 @@ export const leagueRouter = router({
       const posScores = scores.filter(
         (s) => s.player.position === pos && s.player.contracts[0],
       );
-      const aavs = posScores.map((s) => Number(s.player.contracts[0].aav));
+      const aavs = posScores.map((s) => Number(s.player.contracts[0]?.aav ?? 0));
       const vals = posScores.map((s) => s.overallScore);
 
       const avgAAV =
@@ -200,7 +191,7 @@ export const leagueRouter = router({
       const bargains = posScores.filter(
         (s) =>
           s.overallScore >= 60 &&
-          Number(s.player.contracts[0].aav) < medianAAV,
+          Number(s.player.contracts[0]?.aav ?? 0) < medianAAV,
       ).length;
 
       return {
@@ -233,6 +224,7 @@ export const leagueRouter = router({
             fullName: true,
             currentTeam: { select: { abbreviation: true } },
             contracts: {
+              where: { status: "ACTIVE" },
               orderBy: { startYear: "desc" as const },
               take: 1,
               select: { aav: true },
@@ -251,7 +243,7 @@ export const leagueRouter = router({
         teamAbbreviation: s.player.currentTeam?.abbreviation ?? null,
         age: getAge(s.player.birthDate),
         overallScore: s.overallScore,
-        aav: Number(s.player.contracts[0].aav),
+        aav: Number(s.player.contracts[0]?.aav ?? 0),
       }));
   }),
 
@@ -275,6 +267,7 @@ export const leagueRouter = router({
             currentTeamId: true,
             currentTeam: { select: { abbreviation: true } },
             contracts: {
+              where: { status: "ACTIVE" },
               orderBy: { startYear: "desc" as const },
               take: 1,
               select: { aav: true },
@@ -295,7 +288,7 @@ export const leagueRouter = router({
         overallScore: s.overallScore,
         estimatedWAR: s.estimatedWAR ? Number(s.estimatedWAR) : 0,
         costPerWAR: s.costPerWAR ? Number(s.costPerWAR) : 0,
-        aav: Number(s.player.contracts[0].aav),
+        aav: Number(s.player.contracts[0]?.aav ?? 0),
       }))
       .sort((a, b) => a.costPerWAR - b.costPerWAR);
   }),
@@ -790,6 +783,7 @@ export const leagueRouter = router({
           nhlApiId: true,
           currentTeam: { select: { abbreviation: true } },
           contracts: {
+            where: { status: "ACTIVE" },
             orderBy: { startYear: "desc" as const },
             select: {
               aav: true,
@@ -942,6 +936,7 @@ export const leagueRouter = router({
             take: 1,
           },
           contracts: {
+            where: { status: "ACTIVE" },
             orderBy: { startYear: "desc" as const },
             take: 1,
             select: { aav: true, endYear: true },

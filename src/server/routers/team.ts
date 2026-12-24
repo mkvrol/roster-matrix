@@ -3,6 +3,7 @@
 // Backend procedures for team overview, roster, transactions, injuries, draft picks
 // ──────────────────────────────────────────────
 
+import { committedCap, getTeamCap } from "@/server/services/cap";
 import { z } from "zod";
 import { protectedProcedure, router } from "../trpc";
 import { cleanTrades } from "@/server/services/trade-display";
@@ -47,50 +48,13 @@ export const teamRouter = router({
         },
       });
 
-      // Only count contracts covering the current season
-      const contracts = await prisma.contract.findMany({
-        where: {
-          player: { currentTeamId: input.teamId, isActive: true },
-          status: "ACTIVE",
-          startYear: { lte: CURRENT_SEASON_END - 1 },
-          endYear: { gte: CURRENT_SEASON_END },
-        },
-        select: {
-          aav: true,
-          endYear: true,
-          playerId: true,
-          player: { select: { position: true, fullName: true } },
-        },
-        orderBy: { startYear: "desc" },
-      });
-
-      // Deduplicate: keep only the latest contract per player,
-      // and also deduplicate by fullName to handle duplicate player records
-      const seenIds = new Set<string>();
-      const seenNames = new Set<string>();
-      const currentContracts = contracts.filter((c) => {
-        if (seenIds.has(c.playerId)) return false;
-        if (seenNames.has(c.player.fullName)) return false;
-        seenIds.add(c.playerId);
-        seenNames.add(c.player.fullName);
-        return true;
-      });
-
-      const totalCapHit = currentContracts.reduce(
-        (sum, c) => sum + Number(c.aav),
-        0,
-      );
+      const cap = await getTeamCap(input.teamId);
+      const known = new Set(cap.players.map((p) => p.name));
 
       const capByPosition = { F: 0, D: 0, G: 0 };
-      for (const c of currentContracts) {
-        const pos = c.player.position;
-        if (pos === "C" || pos === "LW" || pos === "RW") {
-          capByPosition.F += Number(c.aav);
-        } else if (pos === "D") {
-          capByPosition.D += Number(c.aav);
-        } else {
-          capByPosition.G += Number(c.aav);
-        }
+      for (const p of cap.players) {
+        const group = p.position === "G" ? "G" : p.position === "D" ? "D" : "F";
+        capByPosition[group] += p.capHit;
       }
 
       // Regulars whose current deal isn't loaded, so the UI can say the cap
@@ -108,29 +72,24 @@ export const teamRouter = router({
       });
       const missingContracts = regulars
         .map((p) => p.fullName)
-        .filter((name) => !seenNames.has(name));
+        .filter((name) => !known.has(name));
 
       return {
         ...team,
         missingContracts,
         cap: {
-          totalCapHit,
+          totalCapHit: cap.totalCapHit,
+          rosterCap: cap.rosterCap,
+          buriedCap: cap.buriedCap,
+          deadCap: cap.deadCap,
           capFloor: SALARY_CAP_FLOOR,
           capCeiling: SALARY_CAP,
-          capSpace: SALARY_CAP - totalCapHit,
-          activeContracts: currentContracts.length,
-          expiringThisYear: currentContracts.filter(
-            (c) => c.endYear === CURRENT_SEASON_END,
-          ).length,
-          expiringNextYear: currentContracts.filter(
-            (c) => c.endYear === CURRENT_SEASON_END + 1,
-          ).length,
-          projectedCapNextYear: currentContracts
-            .filter((c) => c.endYear > CURRENT_SEASON_END)
-            .reduce((sum, c) => sum + Number(c.aav), 0),
-          projectedCapTwoYears: currentContracts
-            .filter((c) => c.endYear > CURRENT_SEASON_END + 1)
-            .reduce((sum, c) => sum + Number(c.aav), 0),
+          capSpace: cap.capSpace,
+          activeContracts: cap.players.length,
+          expiringThisYear: cap.players.filter((p) => p.endYear === CURRENT_SEASON_END).length,
+          expiringNextYear: cap.players.filter((p) => p.endYear === CURRENT_SEASON_END + 1).length,
+          projectedCapNextYear: committedCap(cap, CURRENT_SEASON_END + 1),
+          projectedCapTwoYears: committedCap(cap, CURRENT_SEASON_END + 2),
           capByPosition,
         },
       };
@@ -327,49 +286,31 @@ export const teamRouter = router({
       });
     }),
 
-  // ── Draft picks: owned vs traded away ──
+  // ── Future draft picks that have changed hands, as reported ──
   getDraftPicks: protectedProcedure
     .input(z.object({ teamId: z.string() }))
     .query(async ({ input }) => {
-      const [owned, tradedAway] = await Promise.all([
-        prisma.draftPick.findMany({
-          where: {
-            teamId: input.teamId,
-            year: { gte: CURRENT_SEASON_END, lte: CURRENT_SEASON_END + 2 },
-          },
-          include: {
-            originalTeam: { select: { abbreviation: true } },
-          },
-        }),
-        prisma.draftPick.findMany({
-          where: {
-            originalTeamId: input.teamId,
-            teamId: { not: input.teamId },
-            year: { gte: CURRENT_SEASON_END, lte: CURRENT_SEASON_END + 2 },
-          },
-          include: {
-            team: { select: { abbreviation: true } },
-          },
-        }),
-      ]);
-
+      const moves = await prisma.draftPick.findMany({
+        where: {
+          year: { gte: CURRENT_SEASON_END },
+          OR: [{ teamId: input.teamId }, { originalTeamId: input.teamId }],
+        },
+        orderBy: [{ year: "asc" }, { round: "asc" }],
+        include: {
+          team: { select: { abbreviation: true } },
+          originalTeam: { select: { abbreviation: true } },
+        },
+      });
+      const view = (p: (typeof moves)[number], other: string) => ({
+        id: p.id, year: p.year, round: p.round, condition: p.condition, otherTeam: other,
+      });
       return {
-        owned: owned.map((p) => ({
-          id: p.id,
-          year: p.year,
-          round: p.round,
-          condition: p.condition,
-          isOwn: p.teamId === p.originalTeamId,
-          originalTeamAbbrev: p.originalTeam.abbreviation,
-        })),
-        tradedAway: tradedAway.map((p) => ({
-          id: p.id,
-          year: p.year,
-          round: p.round,
-          condition: p.condition,
-          isOwn: false,
-          tradedToAbbrev: p.team.abbreviation,
-        })),
+        acquired: moves
+          .filter((p) => p.teamId === input.teamId)
+          .map((p) => view(p, p.originalTeam.abbreviation)),
+        tradedAway: moves
+          .filter((p) => p.originalTeamId === input.teamId)
+          .map((p) => view(p, p.team.abbreviation)),
       };
     }),
 });

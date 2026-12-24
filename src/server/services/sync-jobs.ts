@@ -4,6 +4,12 @@
 // ──────────────────────────────────────────────
 
 import { prisma } from "@/lib/prisma";
+import { CURRENT_SEASON_START, toSeasonKey } from "@/lib/season";
+import { syncContracts } from "@/server/services/contract-sync";
+import { syncImpactStats } from "@/server/services/impact-sync";
+import { FIRST_ADVANCED_SEASON } from "@/server/services/nhl-api/advanced-sync";
+import { syncSeasonStats } from "@/server/services/nhl-api/current-season-sync";
+import { removeMadeUpData } from "@/server/services/remove-made-up-data";
 import { syncRosters } from "@/server/services/roster-sync";
 import { syncStats } from "@/server/services/nhl-api/stats-sync";
 import {
@@ -17,7 +23,7 @@ const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 
 /** Raise when a job starts writing data differently, to force one fresh run. */
-export const JOB_VERSION = 4;
+export const JOB_VERSION = 5;
 /** Functions are killed at 5 minutes, so an older "started" run is dead. */
 const RUNNING_WINDOW_MS = 6 * MINUTE;
 const RETRY_AFTER_FAILURE_MS = 30 * MINUTE;
@@ -32,12 +38,60 @@ async function runStats() {
   return { maintenance, stats, valueScores: { processed, skipped, failed, durationMs } };
 }
 
+const HISTORY_JOB = "cron-history-sync";
+const HISTORY_VERSION = 1;
+
+/** Next past season to reload from the NHL, newest first; null when all are done. */
+export function nextHistorySeason(done: Set<string>, start = CURRENT_SEASON_START): string | null {
+  for (let year = start - 1; toSeasonKey(year) >= FIRST_ADVANCED_SEASON; year--) {
+    if (!done.has(toSeasonKey(year))) return toSeasonKey(year);
+  }
+  return null;
+}
+
+/** Reloads one past season per run, so each run stays inside the time limit. */
+async function runHistory() {
+  const runs = await prisma.jobRun.findMany({
+    where: { jobName: HISTORY_JOB, status: "completed" },
+    select: { result: true },
+  });
+  const results = runs.map((r) => r.result as { season?: string; version?: number } | null);
+  const season = nextHistorySeason(
+    new Set(results.filter((r) => r?.version === HISTORY_VERSION).map((r) => r?.season ?? "")),
+  );
+  if (!season) return { season: null };
+  const stats = await syncSeasonStats(season);
+  // Last season's win impact stopped partway through; older ones are complete
+  const impact =
+    season === toSeasonKey(CURRENT_SEASON_START - 1) ? await syncImpactStats(season) : null;
+  const { processed, failed } = await calculateAllValueScores(season);
+  return { season, stats, impact, valueScores: { processed, failed } };
+}
+
+interface Job {
+  jobName: string;
+  maxAgeMs: number;
+  run: () => Promise<object>;
+  /** Raise to force a fresh run. Defaults to JOB_VERSION. */
+  version?: number;
+}
+
 export const JOBS = {
+  cleanup: { jobName: "remove-made-up-data", maxAgeMs: Infinity, run: removeMadeUpData, version: 1 },
   rosters: { jobName: "cron-roster-sync", maxAgeMs: 12 * HOUR, run: syncRosters },
+  contracts: { jobName: "cron-contract-sync", maxAgeMs: 6 * HOUR, run: syncContracts },
   stats: { jobName: "cron-stats-sync", maxAgeMs: 6 * HOUR, run: runStats },
   trades: { jobName: "cron-trade-sync", maxAgeMs: 2 * HOUR, run: syncTrades },
-} as const;
+  impact: {
+    jobName: "cron-impact-sync",
+    maxAgeMs: 20 * HOUR,
+    run: () => syncImpactStats(toSeasonKey(CURRENT_SEASON_START)),
+  },
+  // Due again straight away until every season has been reloaded
+  history: { jobName: HISTORY_JOB, maxAgeMs: 0, run: runHistory, version: HISTORY_VERSION },
+} satisfies Record<string, Job>;
 export type JobKey = keyof typeof JOBS;
+const versionOf = (key: JobKey) => (JOBS[key] as Job).version ?? JOB_VERSION;
 
 interface RunRecord {
   status: string;
@@ -50,7 +104,12 @@ const isIncomplete = (run: RunRecord) =>
   (run.result as { incomplete?: boolean } | null)?.incomplete === true;
 
 /** Decide from recent runs (newest first) whether an automatic run is due. */
-export function isRefreshDue(runs: RunRecord[], maxAgeMs: number, now = Date.now()): boolean {
+export function isRefreshDue(
+  runs: RunRecord[],
+  maxAgeMs: number,
+  now = Date.now(),
+  version = JOB_VERSION,
+): boolean {
   const latest = runs[0];
   if (latest) {
     const age = now - latest.startedAt.getTime();
@@ -62,8 +121,10 @@ export function isRefreshDue(runs: RunRecord[], maxAgeMs: number, now = Date.now
     (run) =>
       run.status === "completed" &&
       !isIncomplete(run) &&
-      ((run.result as { version?: number } | null)?.version ?? 1) >= JOB_VERSION,
+      ((run.result as { version?: number } | null)?.version ?? 1) >= version,
   );
+  // The history job reports no season once there is nothing left to load
+  if ((good?.result as { season?: string | null } | null)?.season === null) return false;
   return !good?.completedAt || now - good.completedAt.getTime() > maxAgeMs;
 }
 
@@ -82,14 +143,17 @@ async function claimRun(key: JobKey, onlyIfDue: boolean): Promise<string | null>
         take: 20,
         select: { status: true, startedAt: true, completedAt: true, result: true },
       });
-      if (!isRefreshDue(runs, maxAgeMs)) return null;
+      if (!isRefreshDue(runs, maxAgeMs, Date.now(), versionOf(key))) return null;
     }
     const run = await tx.jobRun.create({ data: { jobName, status: "started" } });
     return run.id;
   });
 }
 
-export async function runJob(key: JobKey, options: { onlyIfDue?: boolean } = {}) {
+export async function runJob(
+  key: JobKey,
+  options: { onlyIfDue?: boolean } = {},
+): Promise<object | null> {
   const id = await claimRun(key, options.onlyIfDue ?? false);
   if (!id) return null;
 
@@ -102,7 +166,7 @@ export async function runJob(key: JobKey, options: { onlyIfDue?: boolean } = {})
         status: "completed",
         completedAt: new Date(),
         durationMs: Date.now() - started,
-        result: JSON.parse(JSON.stringify({ version: JOB_VERSION, ...result })),
+        result: JSON.parse(JSON.stringify({ version: versionOf(key), ...result })),
       },
     });
     console.log(`[Sync] ${key} completed in ${Date.now() - started}ms`);

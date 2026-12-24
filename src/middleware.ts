@@ -56,9 +56,13 @@ export async function middleware(request: NextRequest) {
   // Check authentication
   const token = await getToken({ req: request });
   if (!token) {
-    const signInUrl = new URL("/auth/signin", request.url);
-    signInUrl.searchParams.set("callbackUrl", pathname);
-    return NextResponse.redirect(signInUrl);
+    if (pathname.startsWith("/api")) {
+      return NextResponse.json({ error: "Not signed in" }, { status: 401 });
+    }
+    // Everything is open to visitors: start free access, then show the page
+    const freeAccess = new URL("/demo", request.url);
+    freeAccess.searchParams.set("next", pathname + request.nextUrl.search);
+    return NextResponse.redirect(freeAccess);
   }
 
   return NextResponse.next();

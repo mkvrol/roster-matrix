@@ -490,7 +490,7 @@ function generatePlayerSummary(profile: Profile): string | null {
   }
 
   if (yearsLeft === 0) {
-    contextParts.push("his contract expires after this season, making him a pending UFA");
+    contextParts.push("his contract expires after this season, making him a pending free agent");
   } else if (yearsLeft === 1) {
     contextParts.push("with just one year remaining on his deal, his next contract will be a key decision");
   } else if (yearsLeft >= 5) {
@@ -610,7 +610,9 @@ function OverviewTab({
         <>
           <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
             <GoalieDangerZoneChart data={goalieData.dangerZoneData} />
-            <GoalieGSAxTrend data={goalieData.gsaxTrend} />
+            <GoalieGSAATrend
+              data={goalieData.gsaxTrend.flatMap((d) => (d.gsax == null ? [] : [{ ...d, gsax: d.gsax }]))}
+            />
           </div>
           <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
             <GoalieWorkloadAnalysis data={goalieData.workloadData} isStarter={goalieData.isStarter} />
@@ -656,8 +658,7 @@ function ContractSummaryCard({ profile }: { profile: Profile }) {
         <StatRow label="Total Value" value={fmtCap(c.totalValue)} tip="Total guaranteed contract value" />
         <StatRow label="Term" value={`${c.totalYears} years`} tip="Total contract length in years" />
         <StatRow label="Remaining" value={`${c.yearsRemaining} yr${c.yearsRemaining !== 1 ? "s" : ""}`} tip="Years remaining before contract expires" />
-        <StatRow label="Structure" value={c.structure.replace(/_/g, " ")} tip="How the cap hit is distributed across years" />
-        <StatRow label="Signing Type" value={c.signingType ?? "—"} tip="Contract type: RFA, UFA, ELC, or Extension" />
+        <StatRow label="Signing Type" value={c.signingType ?? "Not reported"} tip="Contract type: RFA, UFA, ELC, or Extension" />
         <div className="col-span-2 flex gap-3 pt-1">
           <span
             className={cn(
@@ -668,7 +669,7 @@ function ContractSummaryCard({ profile }: { profile: Profile }) {
             )}
           >
             <Tip text="No-Movement Clause — player cannot be placed on waivers or traded without consent">
-              NMC {c.hasNMC ? "✓" : "✗"}
+              {c.hasNMC ? "NMC ✓" : "No NMC reported"}
             </Tip>
           </span>
           <span
@@ -680,7 +681,7 @@ function ContractSummaryCard({ profile }: { profile: Profile }) {
             )}
           >
             <Tip text="No-Trade Clause — player can block trades to certain teams">
-              NTC {c.hasNTC ? "✓" : "✗"}
+              {c.hasNTC ? "NTC ✓" : "No NTC reported"}
             </Tip>
           </span>
         </div>
@@ -824,7 +825,7 @@ function PerformanceRadar({ profile }: { profile: Profile }) {
 
   const comp = v.components;
   const radarData = Object.entries(comp).map(([, c]) => ({
-    subject: c.label.replace(" Per $M", "/$M").replace(" Above Expected", " AbvExp"),
+    subject: c.label.replace(" Per $M", "/$M"),
     value: c.score,
     fullMark: 100,
   }));
@@ -1472,13 +1473,13 @@ function FiveOnFiveSection({ data }: { data: AdvancedData }) {
     { label: "EV Points", value: evPts, fmt: (v: number) => String(v), tip: "Even-strength points scored" },
     { label: "CF%", value: a?.corsiForPct, fmt: fmtPct, tip: "Corsi For % — shot attempt share when on ice at 5v5. Above 52% is strong", thresholds: [49, 52] },
     { label: "FF%", value: a?.fenwickForPct, fmt: fmtPct, tip: "Fenwick For % — unblocked shot attempt share at 5v5", thresholds: [49, 52] },
-    { label: "xGF%", value: a?.xGFPct, fmt: fmtPct, tip: "Expected Goals For % — predicted goal share based on shot quality at 5v5", thresholds: [49, 52] },
-    { label: "GF%", value: a?.goalsForPct, fmt: fmtPct, tip: "Goals For % — actual goal share when on ice at 5v5", thresholds: [49, 52] },
+    { label: "GF%", value: a?.goalsForPct, fmt: fmtPct, tip: "Goals For % — goal share when on ice at even strength", thresholds: [49, 52] },
+    { label: "PDO", value: a?.pdo, fmt: (v: number) => v.toFixed(1), tip: "On-ice shooting % plus save % at 5v5. Around 100 is normal; far above or below usually doesn't last" },
     { label: "Rel CF%", value: a?.relCorsiForPct, fmt: (v: number) => `${v > 0 ? "+" : ""}${v.toFixed(1)}%`, tip: "Relative Corsi For % — CF% compared to team average when player is off ice" },
   ];
 
   return (
-    <Card title="5v5 Even Strength">
+    <Card title="5v5 Even Strength (NHL.com)">
       <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-6">
         {metrics.map((m) => (
           <div key={m.label} className="text-center">
@@ -1571,8 +1572,6 @@ function ShootingProfileSection({ data }: { data: AdvancedData }) {
       <div className="grid grid-cols-2 gap-4">
         <MiniStat label="Shots" value={sh.shots} tip="Total shots on goal" />
         <MiniStat label="SH%" value={`${sh.shootingPct.toFixed(1)}%`} tip="Shooting percentage — goals divided by shots on goal" />
-        <MiniStat label="ixG" value={sh.ixG?.toFixed(1) ?? "—"} tip="Individual Expected Goals — predicted goals based on shot quality" />
-        <MiniStat label="iHDCF" value={sh.iHDCF ?? "—"} tip="Individual High-Danger Chances For — scoring chances from the inner slot" />
         <MiniStat
           label="G/GP"
           value={
@@ -1636,8 +1635,8 @@ function ZoneStartsSection({ data }: { data: AdvancedData }) {
     <Card title="Zone Starts">
       {oz != null && dz != null ? (
         <div className="space-y-4 py-2">
-          <ZoneBar label="OZ%" value={oz} color="#10b981" tip="Offensive Zone Start % — percentage of faceoffs taken in the offensive zone" />
-          <ZoneBar label="DZ%" value={dz} color="#ef4444" tip="Defensive Zone Start % — percentage of faceoffs taken in the defensive zone" />
+          <ZoneBar label="OZ%" value={oz} color="#10b981" tip="Offensive Zone Start % — share of his 5v5 offensive and defensive zone starts that were offensive" />
+          <ZoneBar label="DZ%" value={dz} color="#ef4444" tip="Defensive Zone Start % — share of his 5v5 offensive and defensive zone starts that were defensive" />
           <p className="text-data-xs text-text-muted">
             {oz > 55
               ? "Deployed primarily in offensive situations"
@@ -2171,7 +2170,7 @@ function ContractHistoryTable({ contracts }: { contracts: ContractHistoryEntry[]
                       !c.signingType && "bg-surface-2 text-text-muted",
                     )}
                   >
-                    {c.signingType ?? "—"}
+                    {c.signingType ?? "Not reported"}
                   </span>
                 </td>
                 <td className="px-3 py-2 text-data-xs text-text-muted">
@@ -2431,7 +2430,7 @@ function TradeProtectionCard({ contract }: { contract: ContractData }) {
                 : "bg-surface-2 text-text-muted",
             )}
           >
-            {contract.hasNMC ? "Active" : "None"}
+            {contract.hasNMC ? "Active" : "None reported"}
           </span>
         </div>
         <div className="flex items-center justify-between">
@@ -2446,7 +2445,7 @@ function TradeProtectionCard({ contract }: { contract: ContractData }) {
                 : "bg-surface-2 text-text-muted",
             )}
           >
-            {contract.hasNTC ? "Active" : "None"}
+            {contract.hasNTC ? "Active" : "None reported"}
           </span>
         </div>
         {contract.tradeProtectionDetails && (
@@ -3113,6 +3112,7 @@ function GoalieDangerZoneChart({
     mediumDanger: number | null;
     lowDanger: number | null;
     overall: number;
+    league: { high: number | null; medium: number | null; low: number | null };
   }>;
 }) {
   const current = data[0];
@@ -3124,21 +3124,21 @@ function GoalieDangerZoneChart({
       value: current.highDanger,
       color: "#ef4444",
       bgColor: "bg-danger-muted",
-      benchmark: 0.82,
+      benchmark: current.league.high,
     },
     {
       label: "Medium Danger",
       value: current.mediumDanger,
       color: "#fbbf24",
       bgColor: "bg-warning-muted",
-      benchmark: 0.91,
+      benchmark: current.league.medium,
     },
     {
       label: "Low Danger",
       value: current.lowDanger,
       color: "#10b981",
       bgColor: "bg-success-muted",
-      benchmark: 0.965,
+      benchmark: current.league.low,
     },
   ];
 
@@ -3148,7 +3148,7 @@ function GoalieDangerZoneChart({
         {zones.map((zone) => {
           const pct = zone.value ?? 0;
           const barWidth = Math.min(((pct - 0.7) / 0.3) * 100, 100);
-          const aboveBenchmark = pct >= zone.benchmark;
+          const aboveBenchmark = zone.benchmark != null && pct >= zone.benchmark;
           return (
             <div key={zone.label}>
               <div className="mb-1 flex items-center justify-between">
@@ -3162,7 +3162,7 @@ function GoalieDangerZoneChart({
                   >
                     {pct > 0 ? `.${(pct * 1000).toFixed(0)}` : "—"}
                   </span>
-                  {zone.value != null && (
+                  {zone.value != null && zone.benchmark != null && (
                     <span
                       className={cn(
                         "text-data-xs",
@@ -3200,7 +3200,7 @@ function GoalieDangerZoneChart({
   );
 }
 
-function GoalieGSAxTrend({
+function GoalieGSAATrend({
   data,
 }: {
   data: Array<{
@@ -3212,7 +3212,7 @@ function GoalieGSAxTrend({
   const sorted = [...data].reverse();
 
   return (
-    <Card title="Goals Saved Above Expected" icon={TrendingUp}>
+    <Card title="Goals Saved Above Average" icon={TrendingUp}>
       <ResponsiveContainer width="100%" height={200}>
         <BarChart data={sorted}>
           <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
@@ -3228,9 +3228,9 @@ function GoalieGSAxTrend({
               borderRadius: "0.375rem",
               fontSize: "0.75rem",
             }}
-            formatter={(value: number) => [value.toFixed(1), "GSAx"]}
+            formatter={(value: number) => [value.toFixed(1), "GSAA"]}
           />
-          <Bar dataKey="gsax" name="GSAx" radius={[4, 4, 0, 0]}>
+          <Bar dataKey="gsax" name="GSAA" radius={[4, 4, 0, 0]}>
             {sorted.map((entry, i) => (
               <Cell
                 key={i}
@@ -3241,7 +3241,7 @@ function GoalieGSAxTrend({
         </BarChart>
       </ResponsiveContainer>
       <p className="mt-2 text-data-xs text-text-muted">
-        Positive = saved more goals than expected. Higher is better.
+        Goals saved compared with an average NHL goalie on the same number of shots.
       </p>
     </Card>
   );
@@ -3404,7 +3404,7 @@ function GoalieBenchmarkComparison({
                 QS%
               </th>
               <th className="px-3 py-2 text-right text-data-xs font-medium uppercase tracking-wider text-text-muted">
-                GSAx
+                GSAA
               </th>
               <th className="px-3 py-2 text-right text-data-xs font-medium uppercase tracking-wider text-text-muted">
                 Score

@@ -3,8 +3,9 @@
 // Calculates and stores value scores for all players
 // ──────────────────────────────────────────────
 
+import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
-import { CURRENT_SEASON_END, CURRENT_SEASON_START, toSeasonKey } from "@/lib/season";
+import { CURRENT_SEASON_START, seasonKeyStartYear, toSeasonKey } from "@/lib/season";
 import { notifyScoreChanges } from "@/server/services/notifications";
 import {
   calculateValueScore,
@@ -40,31 +41,21 @@ export async function calculateAllValueScores(
     `[ValueBatch] Starting batch calculation for season ${targetSeason}`,
   );
 
-  // Fetch latest 2 seasons of stats so we can fall back to previous season
-  // for players missing current-season data (e.g. Barkov injured all year)
+  // This season may fall back to the previous one for a player who hasn't
+  // played yet. A past season is scored on that season alone.
+  const startYear = seasonKeyStartYear(targetSeason);
+  const isCurrent = startYear === CURRENT_SEASON_START;
+  const seasons = isCurrent ? [targetSeason, toSeasonKey(startYear - 1)] : [targetSeason];
+  const inSeasons = { where: { season: { in: seasons } }, orderBy: { season: "desc" as const } };
+
   const players = await prisma.player.findMany({
     where: { isActive: true },
     include: {
-      contracts: {
-        orderBy: { startYear: "desc" },
-        take: 5,
-      },
-      seasonStats: {
-        orderBy: { season: "desc" },
-        take: 2,
-      },
-      goalieStats: {
-        orderBy: { season: "desc" },
-        take: 2,
-      },
-      advancedStats: {
-        orderBy: { season: "desc" },
-        take: 2,
-      },
-      impactStats: {
-        orderBy: { season: "desc" },
-        take: 2,
-      },
+      contracts: true,
+      seasonStats: inSeasons,
+      goalieStats: inSeasons,
+      advancedStats: inSeasons,
+      impactStats: inSeasons,
     },
   });
 
@@ -77,7 +68,7 @@ export async function calculateAllValueScores(
   }> = [];
 
   for (const player of players) {
-    const contract = pickCurrentContract(player.contracts);
+    const contract = pickContract(player.contracts, startYear);
     if (!contract) {
       skipped++;
       continue;
@@ -109,7 +100,10 @@ export async function calculateAllValueScores(
     }
 
     try {
-      const input = buildValueInput(player, contract, stats, goalie, advanced, impact);
+      const input = buildValueInput(
+        player, contract, stats, goalie, advanced, impact,
+        isCurrent ? new Date() : new Date(Date.UTC(startYear + 1, 1, 1)),
+      );
       const result = calculateValueScore(input);
       scores.push({ playerId: player.id, result });
       processed++;
@@ -153,7 +147,7 @@ export async function calculateAllValueScores(
         grade: r.grade,
         positionGroup: m.positionGroup,
         aavTier: m.aavTier,
-        components: r.components as object,
+        components: knownParts(r.components),
         ...componentScores,
         estimatedWAR: m.estimatedWAR,
         costPerPoint: m.costPerPoint ?? null,
@@ -173,7 +167,7 @@ export async function calculateAllValueScores(
 
   // Notify users about significant score changes
   try {
-    await notifyScoreChanges(targetSeason);
+    if (isCurrent) await notifyScoreChanges(targetSeason);
   } catch (error) {
     console.error("[ValueBatch] Failed to send score change notifications:", error);
   }
@@ -204,30 +198,15 @@ export async function calculateSinglePlayerScore(
   const player = await prisma.player.findUniqueOrThrow({
     where: { id: playerId },
     include: {
-      contracts: {
-        orderBy: { startYear: "desc" },
-        take: 5,
-      },
-      seasonStats: {
-        orderBy: { season: "desc" },
-        take: 2,
-      },
-      goalieStats: {
-        orderBy: { season: "desc" },
-        take: 2,
-      },
-      advancedStats: {
-        orderBy: { season: "desc" },
-        take: 2,
-      },
-      impactStats: {
-        orderBy: { season: "desc" },
-        take: 2,
-      },
+      contracts: true,
+      seasonStats: { orderBy: { season: "desc" }, take: 2 },
+      goalieStats: { orderBy: { season: "desc" }, take: 2 },
+      advancedStats: { orderBy: { season: "desc" }, take: 2 },
+      impactStats: { orderBy: { season: "desc" }, take: 2 },
     },
   });
 
-  const contract = pickCurrentContract(player.contracts);
+  const contract = pickContract(player.contracts, seasonKeyStartYear(targetSeason));
   if (!contract) throw new Error("Player has no contract data");
 
   const posGroup = getPositionGroup(player.position as Position);
@@ -264,7 +243,7 @@ export async function calculateSinglePlayerScore(
       grade: result.grade,
       positionGroup: result.meta.positionGroup,
       aavTier: result.meta.aavTier,
-      components: result.components as object,
+      components: knownParts(result.components),
       ...componentScores,
       estimatedWAR: result.meta.estimatedWAR,
       costPerPoint: result.meta.costPerPoint ?? null,
@@ -295,18 +274,14 @@ export async function calculateHistoricalValueScores(): Promise<BatchResult[]> {
 
 // ── Helpers ──
 
-/**
- * The contract covering the current season. If a player's new deal hasn't been
- * loaded yet, fall back to the most recent one that has already started so the
- * player keeps a score instead of vanishing from the site.
- */
-export function pickCurrentContract<T extends { startYear: number; endYear: number }>(
+/** The contract covering a season (the current one by default), or none. */
+export function pickContract<T extends { startYear: number; endYear: number }>(
   contracts: T[],
+  startYear = CURRENT_SEASON_START,
 ): T | undefined {
-  const started = contracts
-    .filter((c) => c.startYear <= CURRENT_SEASON_START)
-    .sort((a, b) => b.startYear - a.startYear);
-  return started.find((c) => c.endYear >= CURRENT_SEASON_END) ?? started[0];
+  return contracts
+    .filter((c) => c.startYear <= startYear && c.endYear > startYear)
+    .sort((a, b) => b.startYear - a.startYear)[0];
 }
 
 export async function getLatestSeason(): Promise<string> {
@@ -317,9 +292,8 @@ export async function getLatestSeason(): Promise<string> {
   return latest?.season ?? toSeasonKey(CURRENT_SEASON_START);
 }
 
-function getAgeFromBirthDate(bd: Date | null): number {
+function getAgeFromBirthDate(bd: Date | null, now = new Date()): number {
   if (!bd) return 27;
-  const now = new Date();
   let years = now.getFullYear() - bd.getFullYear();
   if (
     now.getMonth() < bd.getMonth() ||
@@ -392,7 +366,7 @@ function buildValueInput(
   } | undefined,
   advanced: {
     corsiForPct: unknown;
-    xGFPct: unknown;
+    fenwickForPct: unknown;
     goalsForPct: unknown;
     relCorsiForPct: unknown;
     relXGFPct: unknown;
@@ -417,9 +391,10 @@ function buildValueInput(
     onIceGoalsForPer60: unknown;
     onIceGoalsAgainstPer60: unknown;
   } | undefined,
+  asOf = new Date(),
 ): ValueInput {
   const posGroup = getPositionGroup(player.position as Position);
-  const age = getAgeFromBirthDate(player.birthDate);
+  const age = getAgeFromBirthDate(player.birthDate, asOf);
 
   const input: ValueInput = {
     player: { position: player.position as Position, age },
@@ -498,7 +473,7 @@ function buildValueInput(
         corsiForPct: advanced.corsiForPct
           ? Number(advanced.corsiForPct)
           : undefined,
-        xGFPct: advanced.xGFPct ? Number(advanced.xGFPct) : undefined,
+        fenwickForPct: advanced.fenwickForPct ? Number(advanced.fenwickForPct) : undefined,
         goalsForPct: advanced.goalsForPct
           ? Number(advanced.goalsForPct)
           : undefined,
@@ -569,11 +544,20 @@ function buildValueInput(
   return input;
 }
 
+/** Parts with no data carry no weight; leave them out of what the site shows. */
+function knownParts(components: ValueComponents): Prisma.InputJsonObject {
+  return Object.fromEntries(
+    Object.entries(components as unknown as Record<string, Prisma.InputJsonObject>).filter(
+      ([, c]) => Number(c.weight) > 0,
+    ),
+  );
+}
+
 function mapComponentScores(
   positionGroup: string,
   components: ValueComponents,
 ) {
-  const c = components as unknown as Record<string, { score?: number }>;
+  const c = knownParts(components) as Record<string, { score?: number }>;
 
   switch (positionGroup) {
     case "F":

@@ -3,6 +3,7 @@
 // Backend procedures powering the GM command center
 // ──────────────────────────────────────────────
 
+import { committedCap, getTeamCap } from "@/server/services/cap";
 import { z } from "zod";
 import { protectedProcedure, router } from "../trpc";
 import { prisma } from "@/lib/prisma";
@@ -57,15 +58,7 @@ export const dashboardRouter = router({
 
     let capHit = 0;
     if (teamId) {
-      const contracts = await prisma.contract.findMany({
-        where: {
-          player: { currentTeamId: teamId },
-          startYear: { lte: CURRENT_SEASON_START },
-          endYear: { gte: CURRENT_SEASON_END },
-        },
-        select: { aav: true },
-      });
-      capHit = contracts.reduce((s, c) => s + Number(c.aav), 0);
+      capHit = (await getTeamCap(teamId)).totalCapHit;
     }
 
     return {
@@ -99,6 +92,7 @@ export const dashboardRouter = router({
         nhlApiId: true,
         currentTeam: { select: { abbreviation: true, name: true } },
         contracts: {
+          where: { status: "ACTIVE" },
           orderBy: { startYear: "desc" as const },
           take: 1,
           select: { aav: true, endYear: true },
@@ -404,38 +398,19 @@ export const dashboardRouter = router({
     const teamId = await getUserTeamId(ctx.session);
     if (!teamId) return null;
 
-    const currentContracts = await prisma.contract.findMany({
-      where: {
-        player: { currentTeamId: teamId },
-        startYear: { lte: CURRENT_SEASON_START },
-        endYear: { gte: CURRENT_SEASON_END },
-      },
-      select: { aav: true, endYear: true },
-    });
-
-    const currentCapHit = currentContracts.reduce(
-      (s, c) => s + Number(c.aav),
-      0,
-    );
-
-    const nextYearContracts = currentContracts.filter(
-      (c) => c.endYear > CURRENT_SEASON_END,
-    );
-    const projectedNextYear = nextYearContracts.reduce(
-      (s, c) => s + Number(c.aav),
-      0,
-    );
+    const cap = await getTeamCap(teamId);
+    const projectedNextYear = committedCap(cap, CURRENT_SEASON_END + 1);
 
     const projectedCeiling = getCapCeiling(CURRENT_SEASON_START + 1);
 
     return {
       capCeiling: SALARY_CAP,
-      currentCapHit,
-      capSpace: SALARY_CAP - currentCapHit,
+      currentCapHit: cap.totalCapHit,
+      capSpace: cap.capSpace,
       projectedNextYear,
       projectedCeiling,
       projectedNextYearSpace: projectedCeiling - projectedNextYear,
-      contractCount: currentContracts.length,
+      contractCount: cap.players.length,
     };
   }),
 });

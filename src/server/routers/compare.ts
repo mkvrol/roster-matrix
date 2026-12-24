@@ -45,6 +45,7 @@ export const compareRouter = router({
             include: {
               currentTeam: { select: { abbreviation: true } },
               contracts: {
+                where: { status: "ACTIVE" },
                 orderBy: { startYear: "desc" as const },
                 take: 1,
               },
@@ -113,7 +114,7 @@ export const compareRouter = router({
                 corsiForPct: advanced.corsiForPct
                   ? Number(advanced.corsiForPct)
                   : null,
-                xGFPct: advanced.xGFPct ? Number(advanced.xGFPct) : null,
+                fenwickForPct: advanced.fenwickForPct ? Number(advanced.fenwickForPct) : null,
                 goalsForPct: advanced.goalsForPct
                   ? Number(advanced.goalsForPct)
                   : null,

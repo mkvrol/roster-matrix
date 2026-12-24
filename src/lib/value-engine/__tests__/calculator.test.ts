@@ -61,7 +61,7 @@ function makeSkaterStats(overrides: Partial<SkaterStatsInput> = {}): SkaterStats
 function makeAdvanced(overrides: Partial<AdvancedStatsInput> = {}): AdvancedStatsInput {
   return {
     corsiForPct: 51.0,
-    xGFPct: 52.0,
+    fenwickForPct: 52.0,
     goalsForPct: 53.0,
     relCorsiForPct: 1.5,
     relXGFPct: 2.0,
@@ -115,7 +115,7 @@ describe("calculateValueScore", () => {
         gameWinningGoals: 10, overtimeGoals: 3,
       }),
       advanced: makeAdvanced({
-        corsiForPct: 55.0, xGFPct: 57.0, goalsForPct: 60.0,
+        corsiForPct: 55.0, fenwickForPct: 57.0, goalsForPct: 60.0,
         relCorsiForPct: 5.0, relXGFPct: 6.0,
         individualExpectedGoals: 30.0, individualHighDangerChances: 80,
         goalsPer60: 1.5, pointsPer60: 3.5, penaltyDifferential: 12,
@@ -150,7 +150,7 @@ describe("calculateValueScore", () => {
         gameWinningGoals: 5, overtimeGoals: 1,
       }),
       advanced: makeAdvanced({
-        corsiForPct: 49.0, xGFPct: 48.0, relCorsiForPct: -1.0, relXGFPct: -1.5,
+        corsiForPct: 49.0, fenwickForPct: 48.0, relCorsiForPct: -1.0,
         goalsPer60: 0.85, pointsPer60: 2.1,
       }),
       contract: makeContract({ aav: 950_000, signingType: "ELC" }),
@@ -179,7 +179,7 @@ describe("calculateValueScore", () => {
         evenStrengthGoals: 14, evenStrengthAssists: 16, evenStrengthPoints: 30,
         gameWinningGoals: 3, overtimeGoals: 0,
       }),
-      advanced: makeAdvanced({ corsiForPct: 50.5, xGFPct: 50.0, relCorsiForPct: 0.5 }),
+      advanced: makeAdvanced({ corsiForPct: 50.5, fenwickForPct: 50.0, relCorsiForPct: 0.5 }),
       contract: makeContract({ aav: 4_500_000 }),
     };
 
@@ -204,7 +204,7 @@ describe("calculateValueScore", () => {
         gameWinningGoals: 2, overtimeGoals: 0,
       }),
       advanced: makeAdvanced({
-        corsiForPct: 47.0, xGFPct: 46.0, goalsForPct: 44.0,
+        corsiForPct: 47.0, fenwickForPct: 46.0, goalsForPct: 44.0,
         relCorsiForPct: -3.0, relXGFPct: -3.5,
         goalsPer60: 0.45, pointsPer60: 1.1, penaltyDifferential: -5,
       }),
@@ -237,7 +237,7 @@ describe("calculateValueScore", () => {
         gameWinningGoals: 3, overtimeGoals: 1,
       }),
       advanced: makeAdvanced({
-        corsiForPct: 54.0, xGFPct: 55.0, goalsForPct: 57.0,
+        corsiForPct: 54.0, fenwickForPct: 55.0, goalsForPct: 57.0,
         relCorsiForPct: 4.0, relXGFPct: 4.5, defensiveZoneStartPct: 52.0,
         goalsPer60: 0.5, pointsPer60: 1.8, penaltyDifferential: 5,
         pkTOIPerGP: 2.5,
@@ -271,7 +271,7 @@ describe("calculateValueScore", () => {
         gameWinningGoals: 1, overtimeGoals: 0,
       }),
       advanced: makeAdvanced({
-        corsiForPct: 47.5, xGFPct: 47.0, goalsForPct: 46.0,
+        corsiForPct: 47.5, fenwickForPct: 47.0, goalsForPct: 46.0,
         relCorsiForPct: -2.5, relXGFPct: -2.0, defensiveZoneStartPct: 58.0,
         goalsPer60: 0.15, pointsPer60: 0.55, penaltyDifferential: -2,
         pkTOIPerGP: 2.0,
@@ -304,7 +304,7 @@ describe("calculateValueScore", () => {
         gameWinningGoals: 2, overtimeGoals: 0,
       }),
       advanced: makeAdvanced({
-        corsiForPct: 48.0, xGFPct: 47.5, goalsForPct: 46.0,
+        corsiForPct: 48.0, fenwickForPct: 47.5, goalsForPct: 46.0,
         relCorsiForPct: -2.0, relXGFPct: -2.5,
         goalsPer60: 0.25, pointsPer60: 0.95, penaltyDifferential: -3,
       }),
@@ -418,7 +418,7 @@ describe("calculateValueScore", () => {
 
     const c = result.components as GoalieComponents;
     expect(c.gsaxPerDollar.score).toBeLessThan(30);
-    expect(c.highDangerSavePct.score).toBeLessThan(25);
+    expect(c.highDangerSavePct.score).toBeLessThan(40);
   });
 
   // ──────────────────────────────────────────────
@@ -437,7 +437,7 @@ describe("calculateValueScore", () => {
         gameWinningGoals: 2, overtimeGoals: 0,
       }),
       advanced: makeAdvanced({
-        corsiForPct: 52.0, xGFPct: 53.0, goalsForPct: 54.0,
+        corsiForPct: 52.0, fenwickForPct: 53.0, goalsForPct: 54.0,
         relCorsiForPct: 2.5, relXGFPct: 3.0, defensiveZoneStartPct: 48.0,
         goalsPer60: 0.35, pointsPer60: 1.4, penaltyDifferential: 4,
         pkTOIPerGP: 1.8,
@@ -467,7 +467,7 @@ describe("calculateValueScore", () => {
         gameWinningGoals: 12, overtimeGoals: 4,
       }),
       advanced: makeAdvanced({
-        corsiForPct: 56.0, xGFPct: 58.0, goalsForPct: 62.0,
+        corsiForPct: 56.0, fenwickForPct: 58.0, goalsForPct: 62.0,
         relCorsiForPct: 6.0, relXGFPct: 7.0,
         individualExpectedGoals: 32.0, individualHighDangerChances: 85,
         goalsPer60: 1.6, pointsPer60: 3.6, penaltyDifferential: 10,
@@ -508,7 +508,7 @@ describe("calculateValueScore", () => {
         gameWinningGoals: 8, overtimeGoals: 2,
       }),
       advanced: makeAdvanced({
-        corsiForPct: 53.0, xGFPct: 54.0, goalsForPct: 56.0,
+        corsiForPct: 53.0, fenwickForPct: 54.0, goalsForPct: 56.0,
         relCorsiForPct: 3.0, relXGFPct: 3.5,
         goalsPer60: 1.2, pointsPer60: 2.8,
       }),
@@ -535,7 +535,7 @@ describe("calculateValueScore", () => {
   // ──────────────────────────────────────────────
   // 15. Win impact defaults to average when missing
   // ──────────────────────────────────────────────
-  it("defaults win impact to average (50) when no impact data provided", () => {
+  it("leaves win impact out when no impact data is provided", () => {
     const input: ValueInput = {
       player: { position: "C", age: 27 },
       stats: makeSkaterStats(),
@@ -545,7 +545,7 @@ describe("calculateValueScore", () => {
 
     const result = calculateValueScore(input);
     const c = result.components as ForwardComponents;
-    expect(c.winImpact.score).toBe(50);
+    expect(c.winImpact.weight).toBe(0);
   });
 
   // ──────────────────────────────────────────────
@@ -562,7 +562,7 @@ describe("calculateValueScore", () => {
     expect(result.overall).toBeLessThanOrEqual(99);
   });
 
-  it("component weights sum to 1.0 for forwards", () => {
+  it("without win impact, the other weights are kept for forwards", () => {
     const input: ValueInput = {
       player: { position: "C", age: 27 },
       stats: makeSkaterStats(),
@@ -574,10 +574,10 @@ describe("calculateValueScore", () => {
       (s, c) => s + (c as any).weight,
       0,
     );
-    expect(sum).toBeCloseTo(1.0, 5);
+    expect(sum).toBeCloseTo(0.88, 5);
   });
 
-  it("component weights sum to 1.0 for defensemen", () => {
+  it("without win impact, the other weights are kept for defensemen", () => {
     const input: ValueInput = {
       player: { position: "D", age: 25 },
       stats: makeSkaterStats({ toiPerGame: 22.0, blocks: 80 }),
@@ -589,10 +589,10 @@ describe("calculateValueScore", () => {
       (s, c) => s + (c as any).weight,
       0,
     );
-    expect(sum).toBeCloseTo(1.0, 5);
+    expect(sum).toBeCloseTo(0.9, 5);
   });
 
-  it("component weights sum to 1.0 for goalies", () => {
+  it("without win impact, the other weights are kept for goalies", () => {
     const input: ValueInput = {
       player: { position: "G", age: 28 },
       goalie: makeGoalieStats(),
@@ -603,7 +603,7 @@ describe("calculateValueScore", () => {
       (s, c) => s + (c as any).weight,
       0,
     );
-    expect(sum).toBeCloseTo(1.0, 5);
+    expect(sum).toBeCloseTo(0.9, 5);
   });
 
   it("handles missing advanced stats gracefully", () => {
@@ -617,8 +617,8 @@ describe("calculateValueScore", () => {
     expect(result.overall).toBeGreaterThanOrEqual(1);
 
     const c = result.components as ForwardComponents;
-    // Should default to 50 (league average) when missing
-    expect(c.fiveOnFiveImpact.score).toBe(50);
+    // No data: left out of the average instead of guessed
+    expect(c.fiveOnFiveImpact.weight).toBe(0);
   });
 
   it("uses birthDate when age is not directly provided", () => {

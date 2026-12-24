@@ -65,7 +65,7 @@ interface StatsConfig {
 
 interface AdvancedConfig {
   corsiForPct: number | null;
-  xGFPct: number | null;
+  fenwickForPct: number | null;
   goalsForPct: number | null;
 }
 
@@ -609,10 +609,10 @@ function ReportDetail({
                 value={`${config.advanced.corsiForPct.toFixed(1)}%`}
               />
             )}
-            {config.advanced.xGFPct != null && (
+            {config.advanced.fenwickForPct != null && (
               <Stat
-                label="xGF%"
-                value={`${config.advanced.xGFPct.toFixed(1)}%`}
+                label="FF%"
+                value={`${config.advanced.fenwickForPct.toFixed(1)}%`}
               />
             )}
             {config.advanced.goalsForPct != null && (

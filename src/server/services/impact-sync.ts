@@ -3,10 +3,11 @@
 // from NHL API game-by-game data
 // ──────────────────────────────────────────────
 
-import { CURRENT_SEASON_START, toSeasonKey } from "../../lib/season";
-import { PrismaClient, Prisma } from "@prisma/client";
-
-const NHL_API = "https://api-web.nhle.com/v1";
+import { Prisma } from "@prisma/client";
+import { prisma } from "@/lib/prisma";
+import { seasonKeyStartYear } from "@/lib/season";
+import { num } from "./nhl-api/current-season-sync";
+import { fetchNhl } from "./nhl-api/nhl-fetch";
 
 // ── Types ──
 
@@ -50,16 +51,12 @@ interface TeamGameResult {
 }
 
 export interface ImpactSyncResult {
-  playersProcessed: number;
+  season: string;
+  games: number;
   statsCreated: number;
-  errors: string[];
 }
 
 // ── Helpers ──
-
-function dec(val: number, places = 2): Prisma.Decimal {
-  return new Prisma.Decimal(val.toFixed(places));
-}
 
 function decOrNull(val: number | null | undefined, places = 2): Prisma.Decimal | null {
   if (val == null || isNaN(val)) return null;
@@ -71,36 +68,6 @@ function parseToi(toi: string | undefined): number {
   const parts = toi.split(":");
   if (parts.length !== 2) return 0;
   return parseInt(parts[0], 10) + parseInt(parts[1], 10) / 60;
-}
-
-function sleep(ms: number): Promise<void> {
-  return new Promise((r) => setTimeout(r, ms));
-}
-
-async function fetchJSON(url: string, retries = 3): Promise<any | null> {
-  for (let i = 0; i < retries; i++) {
-    try {
-      const res = await fetch(url, {
-        headers: { Accept: "application/json" },
-        signal: AbortSignal.timeout(15000),
-      });
-      if (res.status === 404) return null;
-      if (res.status === 429) {
-        await sleep(2000 * (i + 1));
-        continue;
-      }
-      if (!res.ok) {
-        if (i === retries - 1) return null;
-        await sleep(500);
-        continue;
-      }
-      return await res.json();
-    } catch {
-      if (i === retries - 1) return null;
-      await sleep(500);
-    }
-  }
-  return null;
 }
 
 // ── Game Score calculation ──
@@ -146,30 +113,8 @@ function calculateClutchRating(
   ));
 }
 
-// ── Fetch team schedule to determine games player missed ──
-async function fetchTeamSchedule(
-  teamAbbrev: string,
-  season: string,
-): Promise<TeamGameResult[]> {
-  // Use the team schedule endpoint
-  const url = `${NHL_API}/club-schedule-season/${teamAbbrev}/${season.substring(0, 4)}${season.substring(4, 8)}`;
-  const data = await fetchJSON(url);
-  if (!data?.games) return [];
-
-  return data.games
-    .filter((g: any) => g.gameType === 2 && g.gameState === "OFF") // regular season, completed
-    .map((g: any) => {
-      const isHome = g.homeTeam?.abbrev === teamAbbrev;
-      const homeScore = g.homeTeam?.score ?? 0;
-      const awayScore = g.awayTeam?.score ?? 0;
-      const won = isHome ? homeScore > awayScore : awayScore > homeScore;
-      const otLoss = !won && (g.periodDescriptor?.periodType === "OT" || g.periodDescriptor?.periodType === "SO");
-      return { gameId: g.id, won, otLoss };
-    });
-}
-
 // ── Process a single skater ──
-function processSkaterGameLog(
+export function processSkaterGameLog(
   games: GameLogEntry[],
   teamGames: TeamGameResult[],
 ) {
@@ -292,7 +237,7 @@ function processSkaterGameLog(
 }
 
 // ── Process a single goalie ──
-function processGoalieGameLog(
+export function processGoalieGameLog(
   games: GoalieGameLogEntry[],
   teamGames: TeamGameResult[],
 ) {
@@ -363,169 +308,163 @@ function processGoalieGameLog(
   };
 }
 
-// ── Default seasons to sync (current + 4 prior) ──
-const DEFAULT_SEASONS = [0, 1, 2, 3, 4].map((n) =>
-  toSeasonKey(CURRENT_SEASON_START - n),
-);
+// ── Bulk game results ──
 
-// ── Main sync function ──
+type GameRow = Record<string, unknown> & { gameId: number; playerId: number };
 
-export async function syncImpactStats(
-  prisma: PrismaClient,
-  options?: { seasons?: string[]; concurrency?: number },
-): Promise<ImpactSyncResult> {
-  const seasons = options?.seasons ?? DEFAULT_SEASONS;
-  const concurrency = options?.concurrency ?? 10;
+const STATS_API = "https://api.nhle.com/stats/rest/en";
+const PAGE_SIZE = 100;
+const WINDOW_DAYS = 14;
+const DAY_MS = 24 * 60 * 60 * 1000;
 
-  const totalResult: ImpactSyncResult = {
-    playersProcessed: 0,
-    statsCreated: 0,
-    errors: [],
-  };
+const isoDay = (ms: number) => new Date(ms).toISOString().slice(0, 10);
 
-  // Get all active players
-  const players = await prisma.player.findMany({
-    where: { isActive: true, currentTeamId: { not: null } },
-    select: {
-      id: true,
-      nhlApiId: true,
-      position: true,
-      fullName: true,
-    },
-  });
+/** Two-week date windows. The NHL never returns more than 10,000 rows per query. */
+export function dateWindows(season: string, now = Date.now()): [string, string][] {
+  const year = seasonKeyStartYear(season);
+  const last = Math.min(now, Date.UTC(year + 1, 5, 30));
+  const windows: [string, string][] = [];
+  for (let from = Date.UTC(year, 8, 15); from <= last; from += WINDOW_DAYS * DAY_MS) {
+    windows.push([isoDay(from), isoDay(from + (WINDOW_DAYS - 1) * DAY_MS)]);
+  }
+  return windows;
+}
 
-  for (const seasonId of seasons) {
-    console.log(`[ImpactSync] Starting impact stats sync for season ${seasonId}`);
-
-    // Delete existing impact stats for this season
-    await prisma.playerImpactStats.deleteMany({
-      where: { season: seasonId },
-    });
-
-    // Cache team schedules per season (keyed by "team-season")
-    const teamScheduleCache = new Map<string, TeamGameResult[]>();
-
-    let seasonStats = 0;
-
-    // Process in batches
-    for (let i = 0; i < players.length; i += concurrency) {
-      const batch = players.slice(i, i + concurrency);
-
-      await Promise.all(
-        batch.map(async (player) => {
-          try {
-            const isGoalie = player.position === "G";
-
-            // Fetch player game log first — this tells us which team they were on
-            const url = `${NHL_API}/player/${player.nhlApiId}/game-log/${seasonId}/2`;
-            const data = await fetchJSON(url);
-            if (!data?.gameLog || data.gameLog.length === 0) return;
-
-            // Determine team from game log entries (handles trades / historical teams)
-            const teamAbbrev = data.gameLog[0].teamAbbrev;
-            if (!teamAbbrev) return;
-
-            // Fetch team schedule (cached by team+season)
-            const cacheKey = `${teamAbbrev}-${seasonId}`;
-            if (!teamScheduleCache.has(cacheKey)) {
-              const schedule = await fetchTeamSchedule(teamAbbrev, seasonId);
-              teamScheduleCache.set(cacheKey, schedule);
-            }
-            const teamGames = teamScheduleCache.get(cacheKey) ?? [];
-
-            if (teamGames.length === 0) return;
-
-            let impactData;
-
-            if (isGoalie) {
-              const games: GoalieGameLogEntry[] = data.gameLog.map((g: any) => ({
-                gameId: g.gameId,
-                teamAbbrev: g.teamAbbrev,
-                homeRoadFlag: g.homeRoadFlag,
-                gameDate: g.gameDate,
-                gamesStarted: g.gamesStarted ?? 0,
-                decision: g.decision ?? "",
-                shotsAgainst: g.shotsAgainst ?? 0,
-                goalsAgainst: g.goalsAgainst ?? 0,
-                savePctg: g.savePctg ?? 0,
-                shutouts: g.shutouts ?? 0,
-                toi: g.toi,
-                opponentAbbrev: g.opponentAbbrev,
-              }));
-              impactData = processGoalieGameLog(games, teamGames);
-            } else {
-              const games: GameLogEntry[] = data.gameLog.map((g: any) => ({
-                gameId: g.gameId,
-                teamAbbrev: g.teamAbbrev,
-                homeRoadFlag: g.homeRoadFlag,
-                gameDate: g.gameDate,
-                goals: g.goals ?? 0,
-                assists: g.assists ?? 0,
-                points: g.points ?? 0,
-                plusMinus: g.plusMinus ?? 0,
-                powerPlayGoals: g.powerPlayGoals ?? 0,
-                gameWinningGoals: g.gameWinningGoals ?? 0,
-                otGoals: g.otGoals ?? 0,
-                shots: g.shots ?? 0,
-                pim: g.pim ?? 0,
-                toi: g.toi,
-                opponentAbbrev: g.opponentAbbrev,
-              }));
-              impactData = processSkaterGameLog(games, teamGames);
-            }
-
-            if (!impactData) return;
-
-            await prisma.playerImpactStats.create({
-              data: {
-                playerId: player.id,
-                season: seasonId,
-                teamWinPctWithPlayer: decOrNull(impactData.teamWinPctWithPlayer, 3),
-                teamWinPctWithout: decOrNull(impactData.teamWinPctWithout, 3),
-                winPctDifferential: decOrNull(impactData.winPctDifferential, 3),
-                teamWinPctWhenScoring: decOrNull(impactData.teamWinPctWhenScoring, 3),
-                teamWinPctWhenGettingPoint: decOrNull(impactData.teamWinPctWhenGettingPoint, 3),
-                teamWinPctWhenMultiPoint: decOrNull(impactData.teamWinPctWhenMultiPoint, 3),
-                teamRecordWithPlayer: impactData.teamRecordWithPlayer,
-                teamRecordWithout: impactData.teamRecordWithout,
-                pointsPerGameInWins: decOrNull(impactData.pointsPerGameInWins, 3),
-                goalsPerGameInWins: decOrNull(impactData.goalsPerGameInWins, 3),
-                gameScore: decOrNull(impactData.gameScore),
-                highImpactGames: impactData.highImpactGames,
-                clutchRating: decOrNull(impactData.clutchRating),
-                onIceGoalsForPer60: decOrNull(impactData.onIceGoalsForPer60),
-                onIceGoalsAgainstPer60: decOrNull(impactData.onIceGoalsAgainstPer60),
-                onIceShootingPct: decOrNull(impactData.onIceShootingPct),
-                onIceSavePct: decOrNull(impactData.onIceSavePct, 3),
-                pdo: decOrNull(impactData.pdo, 3),
-              },
-            });
-
-            seasonStats++;
-            totalResult.statsCreated++;
-          } catch (error) {
-            totalResult.errors.push(
-              `${player.fullName} (${seasonId}): ${error instanceof Error ? error.message : error}`,
-            );
-          }
-        }),
+async function gameRows(report: string, season: string, idField: string): Promise<GameRow[]> {
+  const rows: GameRow[] = [];
+  for (const [from, to] of dateWindows(season)) {
+    for (let start = 0; ; start += PAGE_SIZE) {
+      const params = new URLSearchParams({
+        isAggregate: "false",
+        isGame: "true",
+        start: String(start),
+        limit: String(PAGE_SIZE),
+        sort: JSON.stringify([
+          { property: "gameId", direction: "ASC" },
+          { property: idField, direction: "ASC" },
+        ]),
+        cayenneExp: `gameDate<="${to} 23:59:59" and gameDate>="${from}" and gameTypeId=2`,
+      });
+      const body = await fetchNhl<{ data?: GameRow[]; total?: number }>(
+        `${STATS_API}/${report}?${params.toString().replace(/\+/g, "%20")}`,
       );
-
-      // Rate limit between batches
-      if (i + concurrency < players.length) {
-        await sleep(200);
-      }
+      if (!Array.isArray(body.data)) throw new Error(`Unexpected NHL game rows: ${report}`);
+      rows.push(...body.data);
+      if (body.data.length === 0 || start + PAGE_SIZE >= (body.total ?? 0)) break;
     }
+  }
+  return rows;
+}
 
-    console.log(
-      `[ImpactSync] Season ${seasonId}: ${seasonStats} players processed`,
-    );
+function groupBy<T>(rows: T[], key: (row: T) => string | number): Map<string | number, T[]> {
+  const groups = new Map<string | number, T[]>();
+  for (const row of rows) {
+    const k = key(row);
+    const list = groups.get(k);
+    if (list) list.push(row);
+    else groups.set(k, [row]);
+  }
+  return groups;
+}
+
+const text = (v: unknown) => (typeof v === "string" ? v : "");
+const clock = (seconds: number) =>
+  `${Math.floor(seconds / 60)}:${String(Math.round(seconds % 60)).padStart(2, "0")}`;
+
+/** Win impact for one season, worked out from every game the NHL has recorded. */
+export async function syncImpactStats(season: string): Promise<ImpactSyncResult> {
+  const teams = await gameRows("team/summary", season, "teamId");
+  const goalies = await gameRows("goalie/summary", season, "playerId");
+  const skaters = await gameRows("skater/summary", season, "playerId");
+  if (teams.length === 0) return { season, games: 0, statsCreated: 0 };
+
+  // A team row has no abbreviation, but its opponent's row names it
+  const results = new Map<string, TeamGameResult[]>();
+  for (const pair of Array.from(groupBy(teams, (t) => t.gameId).values())) {
+    if (pair.length !== 2) continue;
+    pair.forEach((row, i) => {
+      const abbrev = text(pair[1 - i].opponentTeamAbbrev);
+      const list = results.get(abbrev) ?? [];
+      list.push({ gameId: row.gameId, won: num(row.wins) > 0, otLoss: num(row.otLosses) > 0 });
+      results.set(abbrev, list);
+    });
   }
 
-  totalResult.playersProcessed = players.length;
-  console.log(
-    `[ImpactSync] Complete: ${totalResult.statsCreated} total stats across ${seasons.length} seasons, ${totalResult.errors.length} errors`,
-  );
+  const known = await prisma.player.findMany({ select: { id: true, nhlApiId: true } });
+  const playerByNhlId = new Map(known.map((p) => [p.nhlApiId, p.id]));
+  const data: Prisma.PlayerImpactStatsCreateManyInput[] = [];
 
-  return totalResult;
+  const add = (nhlId: number, games: GameRow[], goalie: boolean) => {
+    const playerId = playerByNhlId.get(nhlId);
+    if (!playerId) return;
+    // With and without only makes sense on one team: use his latest
+    const team = text(games[games.length - 1].teamAbbrev);
+    const own = games.filter((g) => g.teamAbbrev === team);
+    const base = (g: GameRow) => ({
+      gameId: g.gameId,
+      teamAbbrev: team,
+      homeRoadFlag: (g.homeRoad === "H" ? "H" : "R") as "H" | "R",
+      gameDate: text(g.gameDate),
+      opponentAbbrev: text(g.opponentTeamAbbrev),
+    });
+    const teamGames = results.get(team) ?? [];
+    const impact = goalie
+      ? processGoalieGameLog(
+          own.map((g) => ({
+            ...base(g),
+            gamesStarted: num(g.gamesStarted),
+            decision: num(g.wins) ? "W" : num(g.otLosses) ? "O" : num(g.losses) ? "L" : "",
+            shotsAgainst: num(g.shotsAgainst),
+            goalsAgainst: num(g.goalsAgainst),
+            savePctg: num(g.savePct),
+            shutouts: num(g.shutouts),
+            toi: clock(num(g.timeOnIce)),
+          })),
+          teamGames,
+        )
+      : processSkaterGameLog(
+          own.map((g) => ({
+            ...base(g),
+            goals: num(g.goals),
+            assists: num(g.assists),
+            points: num(g.points),
+            plusMinus: num(g.plusMinus),
+            powerPlayGoals: num(g.ppGoals),
+            gameWinningGoals: num(g.gameWinningGoals),
+            otGoals: num(g.otGoals),
+            shots: num(g.shots),
+            pim: num(g.penaltyMinutes),
+            toi: clock(num(g.timeOnIcePerGame)),
+          })),
+          teamGames,
+        );
+    if (!impact) return;
+    // Never missed a game: there is no "without him" record to compare with
+    const missedNone = impact.teamRecordWithout === "0-0-0";
+    data.push({
+      playerId,
+      season,
+      teamWinPctWithPlayer: decOrNull(impact.teamWinPctWithPlayer, 3),
+      teamWinPctWithout: missedNone ? null : decOrNull(impact.teamWinPctWithout, 3),
+      winPctDifferential: missedNone ? null : decOrNull(impact.winPctDifferential, 3),
+      teamWinPctWhenScoring: decOrNull(impact.teamWinPctWhenScoring, 3),
+      teamWinPctWhenGettingPoint: decOrNull(impact.teamWinPctWhenGettingPoint, 3),
+      teamWinPctWhenMultiPoint: decOrNull(impact.teamWinPctWhenMultiPoint, 3),
+      teamRecordWithPlayer: impact.teamRecordWithPlayer,
+      teamRecordWithout: impact.teamRecordWithout,
+      pointsPerGameInWins: decOrNull(impact.pointsPerGameInWins, 3),
+      goalsPerGameInWins: decOrNull(impact.goalsPerGameInWins, 3),
+      gameScore: decOrNull(impact.gameScore),
+      highImpactGames: impact.highImpactGames,
+      clutchRating: decOrNull(impact.clutchRating),
+    });
+  };
+  groupBy(skaters, (g) => g.playerId).forEach((games, id) => add(Number(id), games, false));
+  groupBy(goalies, (g) => g.playerId).forEach((games, id) => add(Number(id), games, true));
+
+  await prisma.$transaction([
+    prisma.playerImpactStats.deleteMany({ where: { season } }),
+    prisma.playerImpactStats.createMany({ data }),
+  ]);
+  return { season, games: teams.length / 2, statsCreated: data.length };
 }

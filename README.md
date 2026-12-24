@@ -89,7 +89,7 @@ Edit `.env` with your values. At minimum, set:
 # Run migrations
 npx prisma migrate dev
 
-# Seed with sample data (32 teams, 800+ players, 4 seasons)
+# Add the 32 teams and the free-access user
 npx prisma db seed
 ```
 
@@ -150,20 +150,9 @@ npm run db:studio
 
 ### Seed Script
 
-The seed script (`prisma/seed.ts`) populates the database with:
-
-- 32 NHL teams with full metadata
-- 800+ players (stars, starters, and depth)
-- 4 seasons of stats per player (2022–23 through 2025–26)
-- Season stats, advanced analytics, goalie stats
-- Value scores with all scoring components
-- Contracts with AAV, term, trade clauses, and structure
-
-To re-seed from scratch:
-
-```bash
-npx prisma migrate reset   # Drops DB, re-runs migrations, then seeds
-```
+The seed script (`prisma/seed.ts`) adds the 32 NHL teams and the free-access user. It never
+deletes anything and never invents data. Players, stats, contracts, injuries and trades load
+from the NHL and two public contract datasets the first time someone opens the site.
 
 ---
 
@@ -258,7 +247,7 @@ roster-matrix/
 │   ├── migrations/        # Database migrations
 │   ├── schema.prisma      # Database schema
 │   ├── seed.ts            # Seed script
-│   └── seed-data.ts       # Seed data (teams, players)
+│   └── seed-data.ts       # The 32 teams
 ├── scripts/
 │   ├── db-migrate.sh      # Migration runner
 │   ├── db-seed.sh         # Seed runner

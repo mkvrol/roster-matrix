@@ -97,7 +97,7 @@ function buildPlayerValueInput(
   advanced:
     | {
         corsiForPct: unknown;
-        xGFPct: unknown;
+        fenwickForPct: unknown;
         goalsForPct: unknown;
         relCorsiForPct: unknown;
         relXGFPct: unknown;
@@ -193,7 +193,7 @@ function buildPlayerValueInput(
         corsiForPct: advanced.corsiForPct
           ? Number(advanced.corsiForPct)
           : undefined,
-        xGFPct: advanced.xGFPct ? Number(advanced.xGFPct) : undefined,
+        fenwickForPct: advanced.fenwickForPct ? Number(advanced.fenwickForPct) : undefined,
         goalsForPct: advanced.goalsForPct
           ? Number(advanced.goalsForPct)
           : undefined,
@@ -313,6 +313,7 @@ async function getCostEfficiencyRanking(posGroup: string, season: string) {
           position: true,
           currentTeam: { select: { abbreviation: true } },
           contracts: {
+            where: { status: "ACTIVE" },
             orderBy: { startYear: "desc" as const },
             take: 1,
             select: { aav: true },
@@ -330,7 +331,7 @@ async function getCostEfficiencyRanking(posGroup: string, season: string) {
       position: s.player.position,
       teamAbbreviation: s.player.currentTeam?.abbreviation ?? null,
       overallScore: s.overallScore,
-      aav: Number(s.player.contracts[0].aav),
+      aav: Number(s.player.contracts[0]?.aav ?? 0),
       costPerWAR: s.costPerWAR ? Number(s.costPerWAR) : null,
     }))
     .sort((a, b) => b.overallScore - a.overallScore)
@@ -352,6 +353,7 @@ export const playerRouter = router({
           currentTeam: true,
           draftTeam: { select: { name: true, abbreviation: true } },
           contracts: {
+            where: { status: "ACTIVE" },
             orderBy: { startYear: "desc" as const },
             take: 1,
           },
@@ -622,7 +624,6 @@ export const playerRouter = router({
               fenwickForPct: advanced.fenwickForPct
                 ? Number(advanced.fenwickForPct)
                 : null,
-              xGFPct: advanced.xGFPct ? Number(advanced.xGFPct) : null,
               goalsForPct: advanced.goalsForPct
                 ? Number(advanced.goalsForPct)
                 : null,
@@ -696,6 +697,7 @@ export const playerRouter = router({
         where: { id: input.playerId },
         include: {
           contracts: {
+            where: { status: "ACTIVE" },
             orderBy: { startYear: "desc" as const },
             take: 1,
           },
@@ -856,6 +858,7 @@ export const playerRouter = router({
         where: { id: input.playerId },
         include: {
           contracts: {
+            where: { status: "ACTIVE" },
             orderBy: { startYear: "desc" as const },
             take: 1,
           },
@@ -1152,6 +1155,7 @@ export const playerRouter = router({
             },
           },
           contracts: {
+            where: { status: "ACTIVE" },
             orderBy: { startYear: "desc" as const },
             take: 1,
             select: { aav: true },
@@ -1164,7 +1168,20 @@ export const playerRouter = router({
       }
 
       // Save % by danger zone for each season
+      // Averages are worked out from every goalie with at least five games
+      const leagueRows = await prisma.goalieStats.groupBy({
+        by: ["season"],
+        where: { season: { in: player.goalieStats.map((s) => s.season) }, gamesPlayed: { gte: 5 } },
+        _avg: { highDangerSavePct: true, mediumDangerSavePct: true, lowDangerSavePct: true },
+      });
+      const averages = new Map(leagueRows.map((r) => [r.season, r._avg]));
+      const optional = (v: unknown) => (v == null ? null : Number(v));
       const dangerZoneData = player.goalieStats.map((s) => ({
+        league: {
+          high: optional(averages.get(s.season)?.highDangerSavePct),
+          medium: optional(averages.get(s.season)?.mediumDangerSavePct),
+          low: optional(averages.get(s.season)?.lowDangerSavePct),
+        },
         season: s.season,
         seasonLabel: formatSeasonLabel(s.season),
         highDanger: s.highDangerSavePct ? Number(s.highDangerSavePct) : null,
@@ -1179,10 +1196,8 @@ export const playerRouter = router({
       const gsaxTrend = player.goalieStats.map((s) => ({
         season: s.season,
         seasonLabel: formatSeasonLabel(s.season),
-        gsax: s.goalsAboveExpected
-          ? Number(s.goalsAboveExpected)
-          : (Number(s.savePercentage ?? 0.91) - 0.91) *
-            (s.shotsAgainst || 0),
+        // Saved above the league average, see advanced-sync.ts
+        gsax: s.goalsAboveExpected ? Number(s.goalsAboveExpected) : null,
         gamesStarted: s.gamesStarted,
       }));
 

@@ -158,7 +158,7 @@ export async function findComparableContracts(
       if (advanced) {
         peerInput.advanced = {
           corsiForPct: advanced.corsiForPct ? Number(advanced.corsiForPct) : undefined,
-          xGFPct: advanced.xGFPct ? Number(advanced.xGFPct) : undefined,
+          fenwickForPct: advanced.fenwickForPct ? Number(advanced.fenwickForPct) : undefined,
           goalsForPct: advanced.goalsForPct ? Number(advanced.goalsForPct) : undefined,
           relCorsiForPct: advanced.relCorsiForPct ? Number(advanced.relCorsiForPct) : undefined,
           individualExpectedGoals: advanced.individualExpectedGoals ? Number(advanced.individualExpectedGoals) : undefined,

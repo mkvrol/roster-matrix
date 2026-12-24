@@ -17,6 +17,7 @@ import type {
 } from "./index";
 import { getPositionGroup } from "./index";
 import {
+  type BenchmarkAnchors,
   BENCHMARKS,
   normalize,
   getAavTier,
@@ -63,28 +64,51 @@ function gradeFromScore(score: number): Grade {
   return "Poor";
 }
 
+/** A null score means no data: it keeps its place in the list with no weight. */
 function component(
   label: string,
-  score: number,
+  score: number | null,
   weight: number,
   rawValue: number,
   benchmark: number,
 ): ComponentScore {
   return {
     label,
-    score: clamp(Math.round(score), 0, 100),
-    weight,
+    score: clamp(Math.round(score ?? 0), 0, 100),
+    weight: score == null ? 0 : weight,
     rawValue: Math.round(rawValue * 100) / 100,
     benchmark: Math.round(benchmark * 100) / 100,
   };
 }
 
+/** Average over the parts that have data; the rest don't count either way. */
 function weightedSum(components: ComponentScore[]): number {
   let total = 0;
+  let weight = 0;
   for (const c of components) {
     total += c.score * c.weight;
+    weight += c.weight;
   }
-  return clamp(Math.round(total), 1, 99);
+  return clamp(Math.round(weight > 0 ? total / weight : 0), 1, 99);
+}
+
+type Part = [score: number | null, weight: number];
+
+/** Weighted average of the known parts, or null when nothing is known. */
+function blend(parts: Part[]): number | null {
+  let total = 0;
+  let weight = 0;
+  for (const [score, w] of parts) {
+    if (score == null) continue;
+    total += score * w;
+    weight += w;
+  }
+  return weight > 0 ? total / weight : null;
+}
+
+/** Score against a benchmark, or null when the stat isn't available. */
+function rate(value: number | null | undefined, b: BenchmarkAnchors): number | null {
+  return value == null ? null : normalize(value, b.poor, b.average, b.elite);
 }
 
 // ── Main entry point ──
@@ -126,23 +150,18 @@ function calculateForwardScore(
   const ppm = ptsPer82 / aavM;
   const ppmScore = normalize(ppm, b.pointsPerMillion.poor, b.pointsPerMillion.average, b.pointsPerMillion.elite);
 
-  // 2. 5v5 Impact (18%) — use CF%, xGF%, GF%, relCF%, relXGF%, G/60, P/60
-  const cfScore = adv?.corsiForPct != null
-    ? normalize(adv.corsiForPct, b.corsiForPct.poor, b.corsiForPct.average, b.corsiForPct.elite) : 50;
-  const xgScore = adv?.xGFPct != null
-    ? normalize(adv.xGFPct, b.xGFPct.poor, b.xGFPct.average, b.xGFPct.elite) : 50;
-  const gfScore = adv?.goalsForPct != null
-    ? normalize(adv.goalsForPct, b.goalsForPct.poor, b.goalsForPct.average, b.goalsForPct.elite) : 50;
-  const relCfScore = adv?.relCorsiForPct != null
-    ? normalize(adv.relCorsiForPct, b.relCorsiForPct.poor, b.relCorsiForPct.average, b.relCorsiForPct.elite) : 50;
-  const relXgScore = adv?.relXGFPct != null
-    ? normalize(adv.relXGFPct, b.relXGFPct.poor, b.relXGFPct.average, b.relXGFPct.elite) : 50;
-  const fiveOnFiveRaw = cfScore * 0.20 + xgScore * 0.25 + gfScore * 0.15 + relCfScore * 0.15 + relXgScore * 0.25;
+  // 2. 5v5 Impact (18%) — CF%, FF%, GF% and CF% relative to team
+  const fiveOnFiveRaw = blend([
+    [rate(adv?.corsiForPct, b.corsiForPct), 0.25],
+    [rate(adv?.fenwickForPct, b.corsiForPct), 0.2],
+    [rate(adv?.goalsForPct, b.goalsForPct), 0.25],
+    [rate(adv?.relCorsiForPct, b.relCorsiForPct), 0.3],
+  ]);
 
   // 3. WAR Per Dollar (13%)
   const war = estimateSkaterWAR(
     gp, s.points, s.plusMinus,
-    adv?.corsiForPct, adv?.xGFPct,
+    adv?.corsiForPct, adv?.fenwickForPct,
     s.toiPerGame, false,
   );
   const warPerM = war / aavM;
@@ -153,9 +172,11 @@ function calculateForwardScore(
   const shPtsP82 = per82(s.shortHandedPoints, gp);
   const ppScore = normalize(ppPtsP82, b.ppPointsPer82.poor, b.ppPointsPer82.average, b.ppPointsPer82.elite);
   const shScore = normalize(shPtsP82, b.shPointsPer82.poor, b.shPointsPer82.average, b.shPointsPer82.elite);
-  const ppToiScore = adv?.ppTOIPerGP != null
-    ? normalize(adv.ppTOIPerGP, b.ppToiPerGP.poor, b.ppToiPerGP.average, b.ppToiPerGP.elite) : 50;
-  const stRaw = ppScore * 0.55 + ppToiScore * 0.20 + shScore * 0.25;
+  const stRaw = blend([
+    [ppScore, 0.55],
+    [rate(adv?.ppTOIPerGP, b.ppToiPerGP), 0.2],
+    [shScore, 0.25],
+  ]);
 
   // 5. Per-60 Production (10%) — rewards efficient producers regardless of ice time
   const g60 = adv?.goalsPer60 ?? (s.evenStrengthGoals > 0 && s.toiPerGame > 0
@@ -169,12 +190,7 @@ function calculateForwardScore(
   const per60Raw = g60Score * 0.40 + p60Score * 0.60;
 
   // 6. Shooting Efficiency (7%)
-  const shPctScore = normalize(s.shootingPct, b.shootingPct.poor, b.shootingPct.average, b.shootingPct.elite);
-  const ixgP82 = adv?.individualExpectedGoals != null ? per82(adv.individualExpectedGoals, gp) : per82(s.goals, gp) * 0.85;
-  const ixgScore = normalize(ixgP82, b.ixgPer82.poor, b.ixgPer82.average, b.ixgPer82.elite);
-  const ihdcfP82 = adv?.individualHighDangerChances != null ? per82(adv.individualHighDangerChances, gp) : 0;
-  const hdScore = ihdcfP82 > 0 ? normalize(ihdcfP82, 10, 30, 60) : 50;
-  const shootRaw = shPctScore * 0.30 + ixgScore * 0.40 + hdScore * 0.30;
+  const shootRaw = rate(s.shots > 0 ? s.shootingPct : null, b.shootingPct);
 
   // 7. Durability (5%)
   const gpPct = s.gamesPlayed / 82;
@@ -186,28 +202,23 @@ function calculateForwardScore(
   const ageScore = clamp(Math.round(baseAgeScore * rookieBonus), 0, 100);
 
   // 9. Deployment Context (5%) — penalty differential + zone starts
-  const penDiffScore = adv?.penaltyDifferential != null
-    ? normalize(adv.penaltyDifferential, b.penaltyDifferential.poor, b.penaltyDifferential.average, b.penaltyDifferential.elite) : 50;
-  const dzPct = adv?.defensiveZoneStartPct ?? 50;
   // Hard defensive deployment + still producing = bonus
-  const dzBonus = dzPct > 52 ? normalize(dzPct, 52, 56, 65) * 0.5 : 0;
-  const deployRaw = penDiffScore * 0.60 + (50 + dzBonus) * 0.40;
+  const dzPct = adv?.defensiveZoneStartPct;
+  const zoneScore =
+    dzPct == null ? null : 50 + (dzPct > 52 ? normalize(dzPct, 52, 56, 65) * 0.5 : 0);
+  const deployRaw = blend([
+    [rate(adv?.penaltyDifferential, b.penaltyDifferential), 0.6],
+    [zoneScore, 0.4],
+  ]);
 
   // 10. Win Impact (12%) — team performance with/without, clutch, high-impact games
   const imp = input.impact;
-  let winImpactRaw = 50; // default to average when no data
-  if (imp) {
-    const wpDiffScore = imp.winPctDifferential != null
-      ? normalize(imp.winPctDifferential, b.winPctDifferential.poor, b.winPctDifferential.average, b.winPctDifferential.elite) : 50;
-    const clutchScore = imp.clutchRating != null
-      ? normalize(imp.clutchRating, b.clutchRating.poor, b.clutchRating.average, b.clutchRating.elite) : 50;
-    const hiGamesPer82 = imp.highImpactGames != null ? per82(imp.highImpactGames, gp) : 0;
-    const hiScore = hiGamesPer82 > 0
-      ? normalize(hiGamesPer82, b.highImpactGamesRate.poor, b.highImpactGamesRate.average, b.highImpactGamesRate.elite) : 50;
-    const gsScore = imp.gameScore != null
-      ? normalize(imp.gameScore, b.gameScore.poor, b.gameScore.average, b.gameScore.elite) : 50;
-    winImpactRaw = wpDiffScore * 0.35 + clutchScore * 0.30 + hiScore * 0.20 + gsScore * 0.15;
-  }
+  const winImpactRaw = blend([
+    [rate(imp?.winPctDifferential, b.winPctDifferential), 0.35],
+    [rate(imp?.clutchRating, b.clutchRating), 0.3],
+    [rate(imp?.highImpactGames != null ? per82(imp.highImpactGames, gp) : null, b.highImpactGamesRate), 0.2],
+    [rate(imp?.gameScore, b.gameScore), 0.15],
+  ]);
 
   const components: ForwardComponents = {
     pointsPerMillion:   component("Points Per $M", ppmScore, 0.15, ppm, b.pointsPerMillion.average),
@@ -258,18 +269,13 @@ function calculateDefenseScore(
   const gp = Math.max(s.gamesPlayed, 1);
   const ptsPer82 = per82(s.points, gp);
 
-  // 1. 5v5 Impact (22%) — with relXGF%
-  const cfScore = adv?.corsiForPct != null
-    ? normalize(adv.corsiForPct, b.corsiForPct.poor, b.corsiForPct.average, b.corsiForPct.elite) : 50;
-  const xgScore = adv?.xGFPct != null
-    ? normalize(adv.xGFPct, b.xGFPct.poor, b.xGFPct.average, b.xGFPct.elite) : 50;
-  const gfScore = adv?.goalsForPct != null
-    ? normalize(adv.goalsForPct, b.goalsForPct.poor, b.goalsForPct.average, b.goalsForPct.elite) : 50;
-  const relCfScore = adv?.relCorsiForPct != null
-    ? normalize(adv.relCorsiForPct, b.relCorsiForPct.poor, b.relCorsiForPct.average, b.relCorsiForPct.elite) : 50;
-  const relXgScore = adv?.relXGFPct != null
-    ? normalize(adv.relXGFPct, b.relXGFPct.poor, b.relXGFPct.average, b.relXGFPct.elite) : 50;
-  const fiveOnFiveRaw = cfScore * 0.20 + xgScore * 0.20 + gfScore * 0.15 + relCfScore * 0.20 + relXgScore * 0.25;
+  // 1. 5v5 Impact (22%)
+  const fiveOnFiveRaw = blend([
+    [rate(adv?.corsiForPct, b.corsiForPct), 0.25],
+    [rate(adv?.fenwickForPct, b.corsiForPct), 0.2],
+    [rate(adv?.goalsForPct, b.goalsForPct), 0.25],
+    [rate(adv?.relCorsiForPct, b.relCorsiForPct), 0.3],
+  ]);
 
   // 2. Points Per Million (13%)
   const ppm = ptsPer82 / aavM;
@@ -282,9 +288,17 @@ function calculateDefenseScore(
   const blkScore = normalize(blkP82, b.blocksPer82.poor, b.blocksPer82.average, b.blocksPer82.elite);
   const hitsScore = normalize(hitsP82, b.hitsPer82.poor, b.hitsPer82.average, b.hitsPer82.elite);
   const tkScore = normalize(tkP82, b.takeawaysPer82.poor, b.takeawaysPer82.average, b.takeawaysPer82.elite);
-  const dzPct = adv?.defensiveZoneStartPct ?? 50;
-  const dzScore = normalize(dzPct, b.dzStartPct.elite, b.dzStartPct.average, b.dzStartPct.poor); // inverted anchors
-  const defRaw = blkScore * 0.30 + hitsScore * 0.15 + tkScore * 0.25 + dzScore * 0.30;
+  const dzPct = adv?.defensiveZoneStartPct;
+  const dzScore =
+    dzPct == null
+      ? null
+      : normalize(dzPct, b.dzStartPct.elite, b.dzStartPct.average, b.dzStartPct.poor); // inverted anchors
+  const defRaw = blend([
+    [blkScore, 0.3],
+    [hitsScore, 0.15],
+    [tkScore, 0.25],
+    [dzScore, 0.3],
+  ]);
 
   // 4. Per-60 Production (10%)
   const g60 = adv?.goalsPer60 ?? (s.evenStrengthGoals > 0 && s.toiPerGame > 0
@@ -302,14 +316,16 @@ function calculateDefenseScore(
   const shPtsP82 = per82(s.shortHandedPoints, gp);
   const ppScore = normalize(ppPtsP82, b.ppPointsPer82.poor, b.ppPointsPer82.average, b.ppPointsPer82.elite);
   const shScore = normalize(shPtsP82, b.shPointsPer82.poor, b.shPointsPer82.average, b.shPointsPer82.elite);
-  const pkToiScore = adv?.pkTOIPerGP != null
-    ? normalize(adv.pkTOIPerGP, b.pkToiPerGP.poor, b.pkToiPerGP.average, b.pkToiPerGP.elite) : 50;
-  const stRaw = ppScore * 0.35 + shScore * 0.25 + pkToiScore * 0.40;
+  const stRaw = blend([
+    [ppScore, 0.35],
+    [shScore, 0.25],
+    [rate(adv?.pkTOIPerGP, b.pkToiPerGP), 0.4],
+  ]);
 
   // 6. WAR Per Dollar (9%)
   const war = estimateSkaterWAR(
     gp, s.points, s.plusMinus,
-    adv?.corsiForPct, adv?.xGFPct,
+    adv?.corsiForPct, adv?.fenwickForPct,
     s.toiPerGame, true,
   );
   const warPerM = war / aavM;
@@ -325,25 +341,16 @@ function calculateDefenseScore(
   const durScore = normalize(gpPct, b.gpPct.poor, b.gpPct.average, b.gpPct.elite);
 
   // 9. Deployment Context (5%) — penalty differential + PK trust
-  const penDiffScore = adv?.penaltyDifferential != null
-    ? normalize(adv.penaltyDifferential, b.penaltyDifferential.poor, b.penaltyDifferential.average, b.penaltyDifferential.elite) : 50;
-  const deployRaw = penDiffScore;
+  const deployRaw = rate(adv?.penaltyDifferential, b.penaltyDifferential);
 
   // 10. Win Impact (10%) — team performance with/without, clutch, high-impact games
   const imp = input.impact;
-  let winImpactRaw = 50;
-  if (imp) {
-    const wpDiffScore = imp.winPctDifferential != null
-      ? normalize(imp.winPctDifferential, b.winPctDifferential.poor, b.winPctDifferential.average, b.winPctDifferential.elite) : 50;
-    const clutchScore = imp.clutchRating != null
-      ? normalize(imp.clutchRating, b.clutchRating.poor, b.clutchRating.average, b.clutchRating.elite) : 50;
-    const hiGamesPer82 = imp.highImpactGames != null ? per82(imp.highImpactGames, gp) : 0;
-    const hiScore = hiGamesPer82 > 0
-      ? normalize(hiGamesPer82, b.highImpactGamesRate.poor, b.highImpactGamesRate.average, b.highImpactGamesRate.elite) : 50;
-    const gsScore = imp.gameScore != null
-      ? normalize(imp.gameScore, b.gameScore.poor, b.gameScore.average, b.gameScore.elite) : 50;
-    winImpactRaw = wpDiffScore * 0.35 + clutchScore * 0.30 + hiScore * 0.20 + gsScore * 0.15;
-  }
+  const winImpactRaw = blend([
+    [rate(imp?.winPctDifferential, b.winPctDifferential), 0.35],
+    [rate(imp?.clutchRating, b.clutchRating), 0.3],
+    [rate(imp?.highImpactGames != null ? per82(imp.highImpactGames, gp) : null, b.highImpactGamesRate), 0.2],
+    [rate(imp?.gameScore, b.gameScore), 0.15],
+  ]);
 
   const components: DefenseComponents = {
     fiveOnFiveImpact:   component("5v5 Impact", fiveOnFiveRaw, 0.22, adv?.corsiForPct ?? 50, b.corsiForPct.average),
@@ -379,8 +386,8 @@ function calculateDefenseScore(
 
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 // Goalie scoring
-// Weights: GSAx/$ 22%, HD Sv% 22%, QS% 13%, Win Impact 10%,
-//          Sv% vs Expected 8%, Workload Value 10%,
+// Weights: GSAA/$ 22%, HD Sv% 22%, QS% 13%, Win Impact 10%,
+//          Save % 8%, Workload Value 10%,
 //          Win Contribution 8%, Durability 7%
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
@@ -392,24 +399,28 @@ function calculateGoalieScore(
   const g = input.goalie!;
   const b = BENCHMARKS.G;
 
-  // 1. GSAx Per Dollar (22%)
-  // GSAx is the best single goalie metric. Normalize by AAV to find value.
-  const gsax = g.goalsAboveExpected ?? (g.savePercentage - 0.910) * g.shotsAgainst;
-  const gsaxPerDollar = gsax / aavM;
-  const gsaxDollarScore = normalize(gsaxPerDollar, b.gsaxPerMillion.poor, b.gsaxPerMillion.average, b.gsaxPerMillion.elite);
+  // 1. Goals saved above average, per dollar (22%)
+  // Against the league's save percentage this season. The NHL doesn't publish
+  // expected goals, so there is no shot-quality adjustment here.
+  const gsaa = g.goalsAboveExpected;
+  const gsaaPerDollar = gsaa == null ? null : gsaa / aavM;
+  const gsaaDollarScore = rate(gsaaPerDollar, b.gsaxPerMillion);
 
-  // 2. High-Danger Save % (22%)
-  // The money stat — separates elite goalies from average ones.
-  const hdPct = g.highDangerSavePct ?? Math.max(0.78, g.savePercentage - 0.06);
-  const hdScore = normalize(hdPct, b.highDangerSavePct.poor, b.highDangerSavePct.average, b.highDangerSavePct.elite);
+  // 2. High-Danger Save % (22%) — NHL shot tracking
+  const hdPct = g.highDangerSavePct;
+  const hdScore = rate(hdPct, b.highDangerSavePct);
 
   // 3. Quality Start % (13%)
-  const qsPct = g.qualityStartPct ?? (g.savePercentage > 0.910 ? 55 + (g.savePercentage - 0.910) * 500 : 40);
-  const qsScore = normalize(qsPct, b.qualityStartPct.poor, b.qualityStartPct.average, b.qualityStartPct.elite);
+  const qsPct = g.qualityStartPct;
+  const qsScore = rate(qsPct, b.qualityStartPct);
 
-  // 4. Save Percentage vs Expected (8%)
+  // 4. Save Percentage (8%)
   // Overall performance above replacement — a .915 at $5M is fair, not overpaid.
-  const svPctScore = normalize(g.savePercentage, b.savePercentage.poor, b.savePercentage.average, b.savePercentage.elite);
+  // The benchmark was set when the league averaged .910; shift to this season's
+  const leagueAvg =
+    gsaa != null && g.shotsAgainst > 0 ? (g.saves - gsaa) / g.shotsAgainst : 0.91;
+  const svAdjusted = g.savePercentage - leagueAvg + 0.91;
+  const svPctScore = normalize(svAdjusted, b.savePercentage.poor, b.savePercentage.average, b.savePercentage.elite);
 
   // 5. Workload Value (10%)
   // Games started relative to AAV — DON'T penalize goalies who play a lot, REWARD them.
@@ -428,21 +439,17 @@ function calculateGoalieScore(
 
   // 8. Win Impact (10%) — team record when this goalie starts vs backup
   const imp = input.impact;
-  let winImpactRaw = 50;
-  if (imp) {
-    const wpDiffScore = imp.winPctDifferential != null
-      ? normalize(imp.winPctDifferential, b.winPctDifferential.poor, b.winPctDifferential.average, b.winPctDifferential.elite) : 50;
-    const clutchScore = imp.clutchRating != null
-      ? normalize(imp.clutchRating, b.clutchRating.poor, b.clutchRating.average, b.clutchRating.elite) : 50;
-    winImpactRaw = wpDiffScore * 0.70 + clutchScore * 0.30;
-  }
+  const winImpactRaw = blend([
+    [rate(imp?.winPctDifferential, b.winPctDifferential), 0.7],
+    [rate(imp?.clutchRating, b.clutchRating), 0.3],
+  ]);
 
   const components: GoalieComponents = {
-    gsaxPerDollar:     component("GSAx Per $M", gsaxDollarScore, 0.22, gsaxPerDollar, b.gsaxPerMillion.average),
-    highDangerSavePct: component("High-Danger Sv%", hdScore, 0.22, hdPct, b.highDangerSavePct.average),
-    qualityStarts:     component("Quality Start %", qsScore, 0.13, qsPct, b.qualityStartPct.average),
+    gsaxPerDollar:     component("GSAA Per $M", gsaaDollarScore, 0.22, gsaaPerDollar ?? 0, b.gsaxPerMillion.average),
+    highDangerSavePct: component("High-Danger Sv%", hdScore, 0.22, hdPct ?? 0, b.highDangerSavePct.average),
+    qualityStarts:     component("Quality Start %", qsScore, 0.13, qsPct ?? 0, b.qualityStartPct.average),
     winImpact:         component("Win Impact", winImpactRaw, 0.10, imp?.winPctDifferential ?? 0, b.winPctDifferential.average),
-    saveVsExpected:    component("Sv% vs Expected", svPctScore, 0.08, g.savePercentage, b.savePercentage.average),
+    saveVsExpected:    component("Save %", svPctScore, 0.08, g.savePercentage, b.savePercentage.average),
     workloadValue:     component("Workload Value", workloadScore, 0.10, gsPerM, b.gsPerMillion.average),
     winContribution:   component("Win Contribution", winScore, 0.08, winPct, b.winPct.average),
     durability:        component("Durability", durScore, 0.07, gpPct, b.gpPct.average),
@@ -461,7 +468,7 @@ function calculateGoalieScore(
   // average goalies making elite money ($8M+).
   // This is handled by the recalibrated benchmarks above.
 
-  const war = estimateGoalieWAR(g.gamesPlayed, g.gamesStarted, g.savePercentage, g.goalsAboveExpected, g.wins);
+  const war = estimateGoalieWAR(g.gamesPlayed, g.gamesStarted, svAdjusted, g.goalsAboveExpected, g.wins);
 
   return {
     overall,

@@ -4,6 +4,7 @@
 // trade recommendations, and negotiation assistant
 // ──────────────────────────────────────────────
 
+import { getTeamCap } from "@/server/services/cap";
 import { z } from "zod";
 import { TRPCError } from "@trpc/server";
 import { protectedProcedure, analystProcedure, router } from "../trpc";
@@ -103,6 +104,7 @@ export const aiRouter = router({
             },
           },
           contracts: {
+            where: { status: "ACTIVE" },
             orderBy: { startYear: "desc" as const },
             take: 1,
             select: {
@@ -250,6 +252,7 @@ If the question is about comparisons, trades, or recommendations, provide action
           position: true,
           birthDate: true,
           contracts: {
+            where: { status: "ACTIVE" },
             orderBy: { startYear: "desc" as const },
             take: 1,
             select: {
@@ -375,6 +378,7 @@ Write in concise, executive language. No fluff. Use specific numbers throughout.
           position: true,
           birthDate: true,
           contracts: {
+            where: { status: "ACTIVE" },
             orderBy: { startYear: "desc" as const },
             take: 1,
             select: { aav: true, endYear: true, hasNTC: true, hasNMC: true },
@@ -406,6 +410,7 @@ Write in concise, executive language. No fluff. Use specific numbers throughout.
             select: { id: true, abbreviation: true, name: true },
           },
           contracts: {
+            where: { status: "ACTIVE" },
             orderBy: { startYear: "desc" as const },
             take: 1,
             select: { aav: true, endYear: true, hasNTC: true, hasNMC: true },
@@ -551,7 +556,11 @@ Only recommend players who genuinely address roster weaknesses. Factor in age al
         where: { id: input.playerId },
         include: {
           currentTeam: { select: { name: true, abbreviation: true } },
-          contracts: { orderBy: { startYear: "desc" as const }, take: 1 },
+          contracts: {
+            where: { status: "ACTIVE" },
+            orderBy: { startYear: "desc" as const },
+            take: 1,
+          },
           seasonStats: {
             orderBy: { season: "desc" },
             take: 3,
@@ -620,6 +629,7 @@ Only recommend players who genuinely address roster weaknesses. Factor in age al
           position: true,
           birthDate: true,
           contracts: {
+            where: { status: "ACTIVE" },
             orderBy: { startYear: "desc" as const },
             take: 1,
             select: { aav: true, totalYears: true, signingType: true },
@@ -644,8 +654,8 @@ Only recommend players who genuinely address roster weaknesses. Factor in age al
         .map((c) => ({
           name: c.fullName,
           age: getAge(c.birthDate),
-          aav: fmtAAV(Number(c.contracts[0].aav)),
-          aavRaw: Number(c.contracts[0].aav),
+          aav: fmtAAV(Number(c.contracts[0]?.aav ?? 0)),
+          aavRaw: Number(c.contracts[0]?.aav ?? 0),
           term: c.contracts[0].totalYears,
           score: c.valueScores[0].overallScore,
           pts: c.seasonStats[0]?.points ?? 0,
@@ -804,6 +814,7 @@ Be specific with dollar amounts throughout. Reference the salary cap (${fmtAAV(S
               birthDate: true,
               currentTeam: { select: { id: true, name: true, abbreviation: true } },
               contracts: {
+                where: { status: "ACTIVE" },
                 orderBy: { startYear: "desc" as const },
                 take: 1,
                 select: { aav: true, endYear: true, hasNTC: true, hasNMC: true },
@@ -874,21 +885,12 @@ Be specific with dollar amounts throughout. Reference the salary cap (${fmtAAV(S
       }
 
       // Get cap situations for both teams
-      const getTeamCap = async (tId: string) => {
-        const contracts = await prisma.contract.findMany({
-          where: {
-            player: { currentTeamId: tId, isActive: true },
-            startYear: { lte: CURRENT_SEASON_END - 1 },
-            endYear: { gte: CURRENT_SEASON_END },
-          },
-          select: { aav: true },
-        });
-        const capHit = contracts.reduce((s, c) => s + Number(c.aav), 0);
-        return { capHit, capSpace: SALARY_CAP - capHit };
+      const capOf = async (id: string) => {
+        const { totalCapHit: capHit, capSpace } = await getTeamCap(id);
+        return { capHit, capSpace };
       };
-
-      const teamACap = await getTeamCap(teamA.id);
-      const teamBCap = teamB ? await getTeamCap(teamB.id) : null;
+      const teamACap = await capOf(teamA.id);
+      const teamBCap = teamB ? await capOf(teamB.id) : null;
 
       const gradeResult = await generateJSON<{
         teamAGrade: string;
@@ -1192,22 +1194,7 @@ Consider value scores, AAV, age, term, position need, and cap implications. Be s
           select: { name: true, abbreviation: true },
         });
         if (team) {
-          const teamContracts = await prisma.contract.findMany({
-            where: {
-              player: { currentTeamId: userTeamId, isActive: true },
-              status: "ACTIVE",
-              startYear: { lte: CURRENT_SEASON_END - 1 },
-              endYear: { gte: CURRENT_SEASON_END },
-            },
-            select: { aav: true, player: { select: { fullName: true } } },
-          });
-          const seen = new Set<string>();
-          const teamCap = teamContracts.reduce((sum, c) => {
-            if (seen.has(c.player.fullName)) return sum;
-            seen.add(c.player.fullName);
-            return sum + Number(c.aav);
-          }, 0);
-          const capSpace = SALARY_CAP - teamCap;
+          const { totalCapHit: teamCap, capSpace } = await getTeamCap(userTeamId);
           teamContext = `\nThe user is affiliated with the ${team.name} (${team.abbreviation}). Current roster cap usage: ${fmtAAV(teamCap)}, available cap space: ${fmtAAV(capSpace)}. Factor this into trade feasibility and cap fit analysis when relevant.`;
         }
       }

@@ -10,7 +10,7 @@ export const maxDuration = 300;
 export async function POST() {
   const updated: JobKey[] = [];
   const failed: JobKey[] = [];
-  for (const key of ["stats", "trades"] as const) {
+  for (const key of ["rosters", "stats", "trades"] as const) {
     try {
       if (await runJob(key, { onlyIfDue: true })) updated.push(key);
     } catch {

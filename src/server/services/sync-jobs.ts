@@ -4,6 +4,7 @@
 // ──────────────────────────────────────────────
 
 import { prisma } from "@/lib/prisma";
+import { syncRosters } from "@/server/services/roster-sync";
 import { syncStats } from "@/server/services/nhl-api/stats-sync";
 import {
   normalizeSeasonKeys,
@@ -32,6 +33,7 @@ async function runStats() {
 }
 
 export const JOBS = {
+  rosters: { jobName: "cron-roster-sync", maxAgeMs: 12 * HOUR, run: syncRosters },
   stats: { jobName: "cron-stats-sync", maxAgeMs: 6 * HOUR, run: runStats },
   trades: { jobName: "cron-trade-sync", maxAgeMs: 2 * HOUR, run: syncTrades },
 } as const;

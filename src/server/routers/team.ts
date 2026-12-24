@@ -140,6 +140,8 @@ export const teamRouter = router({
   getRoster: protectedProcedure
     .input(z.object({ teamId: z.string() }))
     .query(async ({ input }) => {
+      // This season only: an old season's line would read as current
+      const season = toSeasonKey(CURRENT_SEASON_START);
       const players = await prisma.player.findMany({
         where: { currentTeamId: input.teamId, isActive: true },
         select: {
@@ -163,7 +165,7 @@ export const teamRouter = router({
             take: 1,
           },
           seasonStats: {
-            orderBy: { season: "desc" },
+            where: { season },
             select: {
               gamesPlayed: true,
               goals: true,
@@ -173,7 +175,7 @@ export const teamRouter = router({
             take: 1,
           },
           goalieStats: {
-            orderBy: { season: "desc" },
+            where: { season },
             select: {
               gamesPlayed: true,
               gamesStarted: true,

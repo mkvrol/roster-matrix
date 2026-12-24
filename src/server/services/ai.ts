@@ -71,6 +71,7 @@ Key context:
 - The current salary cap (${toShortLabel(CURRENT_SEASON_START)}) is $${SALARY_CAP / 1_000_000}M
 - Positions: C (Center), LW (Left Wing), RW (Right Wing), D (Defense), G (Goalie)
 - AAV = Average Annual Value of a contract
+- Team cap totals and cap space are understated or overstated because some current contracts are missing from the database. Do not base conclusions on them; if you mention one, call it an estimate from incomplete contract data
 - NMC = No-Movement Clause, NTC = No-Trade Clause
 
 Always be precise with numbers. Use executive-level language — concise, data-backed, actionable. Never fabricate player data; only use what is provided to you.`;

@@ -5,8 +5,12 @@
 
 import Anthropic from "@anthropic-ai/sdk";
 import { TRPCError } from "@trpc/server";
+import { CURRENT_SEASON_START, SALARY_CAP, toShortLabel } from "@/lib/season";
 
-const MODEL = "claude-sonnet-4-5-20250929";
+const MODEL = "claude-sonnet-5-6";
+// This model always thinks before answering, and thinking counts toward
+// max_tokens, so every request gets this much headroom on top of its own limit.
+const THINKING_HEADROOM = 4000;
 const MAX_RETRIES = 3;
 const BASE_DELAY_MS = 2000;
 
@@ -27,7 +31,7 @@ export function isAIEnabled(): boolean {
 
 function isRetryableError(err: unknown): boolean {
   if (err instanceof Anthropic.APIError) {
-    return err.status === 529 || err.status === 503;
+    return err.status === 529 || err.status === 503 || err.status === 429;
   }
   return false;
 }
@@ -64,68 +68,87 @@ Key context:
 - Score 45–59 = fair value
 - Score 30–44 = underperforming
 - Score below 30 = significantly underperforming
-- The current salary cap is $95.5M
+- The current salary cap (${toShortLabel(CURRENT_SEASON_START)}) is $${SALARY_CAP / 1_000_000}M
 - Positions: C (Center), LW (Left Wing), RW (Right Wing), D (Defense), G (Goalie)
 - AAV = Average Annual Value of a contract
 - NMC = No-Movement Clause, NTC = No-Trade Clause
 
 Always be precise with numbers. Use executive-level language — concise, data-backed, actionable. Never fabricate player data; only use what is provided to you.`;
 
-export async function generateText(
-  userPrompt: string,
-  options?: { maxTokens?: number; temperature?: number },
-): Promise<string> {
+/** Single entry point for Claude calls: model, limits and text extraction. */
+export async function callModel(params: {
+  system: string;
+  messages: Anthropic.MessageParam[];
+  maxTokens: number;
+}): Promise<string> {
   const ai = getAIClient();
   const response = await withRetry(() =>
     ai.messages.create({
       model: MODEL,
-      max_tokens: options?.maxTokens ?? 2048,
-      temperature: options?.temperature ?? 0.3,
-      system: SYSTEM_PROMPT,
-      messages: [{ role: "user", content: userPrompt }],
+      max_tokens: params.maxTokens + THINKING_HEADROOM,
+      output_config: { effort: "low" },
+      system: params.system,
+      messages: params.messages,
     }),
   );
 
-  const block = response.content[0];
-  if (block.type === "text") return block.text;
-  return "";
+  // Replies can start with thinking blocks, so never assume content[0] is text
+  const text = extractText(response.content);
+  if (!text) {
+    throw new TRPCError({
+      code: "INTERNAL_SERVER_ERROR",
+      message: "The AI service returned an empty answer. Please try again.",
+    });
+  }
+  return text;
+}
+
+export function extractText(
+  content: ReadonlyArray<{ type: string; text?: string }>,
+): string {
+  return content
+    .filter((block) => block.type === "text")
+    .map((block) => block.text ?? "")
+    .join("")
+    .trim();
+}
+
+/** Parse JSON from a reply, tolerating code fences or a line of preamble. */
+export function parseJSONReply<T>(reply: string): T {
+  const text = reply
+    .trim()
+    .replace(/^```(?:json)?\s*\n?/, "")
+    .replace(/\n?```\s*$/, "");
+  try {
+    return JSON.parse(text) as T;
+  } catch {
+    const match = text.match(/\{[\s\S]*\}|\[[\s\S]*\]/);
+    if (match) return JSON.parse(match[0]) as T;
+    throw new Error("Failed to parse AI response as JSON");
+  }
+}
+
+export async function generateText(
+  userPrompt: string,
+  options?: { maxTokens?: number },
+): Promise<string> {
+  return callModel({
+    system: SYSTEM_PROMPT,
+    messages: [{ role: "user", content: userPrompt }],
+    maxTokens: options?.maxTokens ?? 2048,
+  });
 }
 
 export async function generateJSON<T>(
   userPrompt: string,
   options?: { maxTokens?: number },
 ): Promise<T> {
-  const ai = getAIClient();
-  const response = await withRetry(() =>
-    ai.messages.create({
-      model: MODEL,
-      max_tokens: options?.maxTokens ?? 2048,
-      temperature: 0,
-      system:
-        SYSTEM_PROMPT +
-        "\n\nYou MUST respond with valid JSON only. No markdown, no code fences, no explanation outside the JSON.",
-      messages: [{ role: "user", content: userPrompt }],
-    }),
-  );
-
-  const block = response.content[0];
-  if (block.type !== "text") throw new Error("Unexpected response format from AI");
-
-  let jsonText = block.text.trim();
-
-  // Strip markdown code fences if Claude wrapped the JSON
-  if (jsonText.startsWith("```")) {
-    jsonText = jsonText.replace(/^```(?:json)?\s*\n?/, "").replace(/\n?```\s*$/, "");
-  }
-
-  // Fallback: extract first JSON object from text with preamble
-  try {
-    return JSON.parse(jsonText) as T;
-  } catch {
-    const match = jsonText.match(/\{[\s\S]*\}/);
-    if (match) return JSON.parse(match[0]) as T;
-    throw new Error("Failed to parse AI response as JSON");
-  }
+  const reply = await callModel({
+    system:
+      SYSTEM_PROMPT +
+      "\n\nYou MUST respond with valid JSON only. No markdown, no code fences, no explanation outside the JSON.",
+    messages: [{ role: "user", content: userPrompt }],
+    maxTokens: options?.maxTokens ?? 2048,
+  });
+  return parseJSONReply<T>(reply);
 }
-
-export { MODEL, withRetry };

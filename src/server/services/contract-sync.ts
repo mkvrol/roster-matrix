@@ -1,9 +1,8 @@
 import { Prisma, ContractStatus } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
+import { CURRENT_SEASON_END, CURRENT_SEASON_START } from "@/lib/season";
 import contractsLookup from "../../../prisma/contracts-lookup.json";
 
-const CURRENT_SEASON_START = 2025;
-const CURRENT_SEASON_END = 2026;
 
 function deriveContractStatus(startYear: number, endYear: number): ContractStatus {
   if (startYear > CURRENT_SEASON_START) return "FUTURE";
@@ -112,7 +111,7 @@ export async function syncContracts(): Promise<ContractSyncResult> {
       try {
         const totalYears = entry.startYear
           ? entry.endYear - entry.startYear
-          : entry.endYear - 2025;
+          : entry.endYear - CURRENT_SEASON_START;
         const startYear = entry.startYear ?? entry.endYear - Math.max(1, totalYears);
         const age =
           player.birthDate

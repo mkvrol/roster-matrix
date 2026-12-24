@@ -6,6 +6,7 @@
 import { z } from "zod";
 import { protectedProcedure, router } from "../trpc";
 import { prisma } from "@/lib/prisma";
+import { CURRENT_SEASON_END, formatSeasonLabel } from "@/lib/season";
 import { getLatestSeason } from "@/server/services/value-batch";
 import {
   getPositionGroup,
@@ -14,8 +15,6 @@ import {
 } from "@/lib/value-engine";
 import type { Position, ValueInput } from "@/lib/value-engine";
 
-const CURRENT_SEASON_START = 2025;
-const CURRENT_SEASON_END = 2026;
 
 // ── Helpers ──
 
@@ -818,7 +817,7 @@ export const playerRouter = router({
       for (const s of allScores) {
         // Season format in value scores is "20252026"; capHitByYear keys are "2025-26"
         const startYear = s.season.substring(0, 4);
-        const endYear = s.season.substring(4, 8);
+        const endYear = String(Number(startYear) + 1);
         const key = `${startYear}-${endYear.slice(2)}`;
         valueScoreBySeason[key] = { score: s.overallScore, grade: s.grade };
       }
@@ -987,7 +986,7 @@ export const playerRouter = router({
           skaterSeasons: [],
           goalieSeasons: seasons.map((s) => ({
             season: s.season,
-            seasonLabel: `${s.season.substring(0, 4)}–${s.season.substring(4)}`,
+            seasonLabel: formatSeasonLabel(s.season),
             teamAbbrev: s.team?.abbreviation ?? "—",
             teamName: s.team?.name ?? "—",
             gp: s.gamesPlayed,
@@ -1013,7 +1012,7 @@ export const playerRouter = router({
         type: "skater" as const,
         skaterSeasons: seasons.map((s) => ({
           season: s.season,
-          seasonLabel: `${s.season.substring(0, 4)}–${s.season.substring(4)}`,
+          seasonLabel: formatSeasonLabel(s.season),
           teamAbbrev: s.team?.abbreviation ?? "—",
           teamName: s.team?.name ?? "—",
           gp: s.gamesPlayed,
@@ -1100,14 +1099,14 @@ export const playerRouter = router({
       return stats.map((s) => {
         const score = scoreMap.get(s.season);
         const seasonStart = parseInt(s.season.substring(0, 4));
-        const seasonEnd = parseInt(s.season.substring(4));
+        const seasonEnd = seasonStart + 1;
         const contract = contracts.find(
           (c) => c.startYear <= seasonStart && c.endYear >= seasonEnd,
         );
 
         return {
           season: s.season,
-          seasonLabel: `${s.season.substring(0, 4)}–${s.season.substring(4)}`,
+          seasonLabel: formatSeasonLabel(s.season),
           gamesPlayed: s.gamesPlayed,
           goals: s.goals,
           assists: s.assists,
@@ -1167,7 +1166,7 @@ export const playerRouter = router({
       // Save % by danger zone for each season
       const dangerZoneData = player.goalieStats.map((s) => ({
         season: s.season,
-        seasonLabel: `${s.season.substring(0, 4)}–${s.season.substring(4)}`,
+        seasonLabel: formatSeasonLabel(s.season),
         highDanger: s.highDangerSavePct ? Number(s.highDangerSavePct) : null,
         mediumDanger: s.mediumDangerSavePct
           ? Number(s.mediumDangerSavePct)
@@ -1179,7 +1178,7 @@ export const playerRouter = router({
       // GSAx trend across seasons
       const gsaxTrend = player.goalieStats.map((s) => ({
         season: s.season,
-        seasonLabel: `${s.season.substring(0, 4)}–${s.season.substring(4)}`,
+        seasonLabel: formatSeasonLabel(s.season),
         gsax: s.goalsAboveExpected
           ? Number(s.goalsAboveExpected)
           : (Number(s.savePercentage ?? 0.91) - 0.91) *
@@ -1190,7 +1189,7 @@ export const playerRouter = router({
       // Workload analysis
       const workloadData = player.goalieStats.map((s) => ({
         season: s.season,
-        seasonLabel: `${s.season.substring(0, 4)}–${s.season.substring(4)}`,
+        seasonLabel: formatSeasonLabel(s.season),
         gamesStarted: s.gamesStarted,
         gamesPlayed: s.gamesPlayed,
         savePercentage: Number(s.savePercentage ?? 0),

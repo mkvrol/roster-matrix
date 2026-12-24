@@ -1,5 +1,10 @@
 "use client";
 
+import {
+  CURRENT_SEASON_END,
+  CURRENT_SEASON_START,
+  getCapCeiling as capCeilingForYear,
+} from "@/lib/season";
 import { useState, useEffect } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -48,8 +53,6 @@ import {
 
 // ── Constants ──
 
-const CURRENT_SEASON_START = 2025;
-const CURRENT_SEASON_END = 2026;
 
 // ── Types ──
 
@@ -2227,15 +2230,12 @@ const CAP_CEILINGS: Record<string, number> = {
   "2022-23": 82_500_000,
   "2023-24": 83_500_000,
   "2024-25": 88_000_000,
-  "2025-26": 95_500_000,
-  "2026-27": 100_000_000,
-  "2027-28": 104_000_000,
-  "2028-29": 108_000_000,
-  "2029-30": 112_000_000,
 };
 
 function getCapCeiling(seasonKey: string): number | null {
-  return CAP_CEILINGS[seasonKey] ?? null;
+  return (
+    CAP_CEILINGS[seasonKey] ?? capCeilingForYear(getSeasonStartYear(seasonKey))
+  );
 }
 
 function getSeasonStartYear(seasonKey: string): number {

@@ -1,5 +1,6 @@
 "use client";
 
+import { CURRENT_SEASON_START, getCapCeiling, toShortLabel } from "@/lib/season";
 import { useState, useMemo } from "react";
 import { useRouter } from "next/navigation";
 import { trpc } from "@/lib/trpc";
@@ -925,17 +926,13 @@ function TrendsTab() {
   const { data: trends, isLoading } = trpc.league.getAAVTrends.useQuery();
 
   const capProjection = useMemo(() => {
-    const base = 95_500_000;
-    const rate = 1.035;
-    return [
-      { label: "2025–26", cap: base },
-      { label: "2026–27", cap: Math.round(base * rate) },
-      { label: "2027–28", cap: Math.round(base * rate * rate) },
-      {
-        label: "2028–29",
-        cap: Math.round(base * rate * rate * rate),
-      },
-    ];
+    return [0, 1, 2, 3].map((n) => {
+      const year = CURRENT_SEASON_START + n;
+      return {
+        label: toShortLabel(year).replace("-", "–"),
+        cap: getCapCeiling(year),
+      };
+    });
   }, []);
 
   return (

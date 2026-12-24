@@ -7,6 +7,7 @@ import { z } from "zod";
 import type { Prisma } from "@prisma/client";
 import { protectedProcedure, router } from "../trpc";
 import { prisma } from "@/lib/prisma";
+import { CURRENT_SEASON_END } from "@/lib/season";
 import { getLatestSeason } from "@/server/services/value-batch";
 import {
   getPositionGroup,
@@ -16,7 +17,6 @@ import {
 import type { Position, ValueInput } from "@/lib/value-engine";
 import { trackEvent } from "../services/analytics";
 
-const CURRENT_SEASON_END = 2026;
 
 // ── Helpers ──
 

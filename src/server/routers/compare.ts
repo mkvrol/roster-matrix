@@ -6,9 +6,9 @@
 import { z } from "zod";
 import { protectedProcedure, router } from "../trpc";
 import { prisma } from "@/lib/prisma";
+import { CURRENT_SEASON_END } from "@/lib/season";
 import { getLatestSeason } from "@/server/services/value-batch";
 
-const CURRENT_SEASON_END = 2026;
 
 // ── Helpers ──
 

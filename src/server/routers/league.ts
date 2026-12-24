@@ -6,11 +6,9 @@
 import { z } from "zod";
 import { protectedProcedure, router } from "../trpc";
 import { prisma } from "@/lib/prisma";
+import { CURRENT_SEASON_END, SALARY_CAP, formatSeasonLabel } from "@/lib/season";
 import { getLatestSeason } from "@/server/services/value-batch";
 
-const SALARY_CAP = 95_500_000;
-const CURRENT_SEASON_START = 2025;
-const CURRENT_SEASON_END = 2026;
 
 function getAge(birthDate: Date | null): number {
   if (!birthDate) return 27;
@@ -657,7 +655,7 @@ export const leagueRouter = router({
     const result = await Promise.all(
       seasons.map(async (season) => {
         const startYear = parseInt(season.substring(0, 4));
-        const endYear = parseInt(season.substring(4));
+        const endYear = startYear + 1;
 
         const contracts = await prisma.contract.findMany({
           where: {
@@ -680,7 +678,7 @@ export const leagueRouter = router({
 
         const entry: Record<string, unknown> = {
           season,
-          seasonLabel: `${season.substring(0, 4)}–${season.substring(4)}`,
+          seasonLabel: formatSeasonLabel(season),
         };
         for (const pos of positions) {
           const aavs = byPos[pos];

@@ -50,27 +50,65 @@ export async function GET(request: NextRequest) {
     });
     const teamByAbbrev = new Map(teams.map((t) => [t.abbreviation, t]));
 
-    // Snapshot current player→team mapping before sync
-    const playersBefore = await prisma.player.findMany({
-      where: { isActive: true, currentTeamId: { not: null } },
-      select: { nhlApiId: true, fullName: true, currentTeamId: true },
-    });
-    const prevTeamMap = new Map(
-      playersBefore.map((p) => [p.nhlApiId, { teamId: p.currentTeamId!, name: p.fullName }]),
-    );
-
-    // Sync rosters for all teams
+    // Download every roster first, so a player listed by two clubs (stale data
+    // right after a trade) is settled once instead of bouncing back and forth.
+    const rosters = new Map<string, NHLRosterPlayer[]>();
+    const clubsByPlayer = new Map<number, string[]>();
     for (const team of teams) {
       try {
         const roster = await nhlClient.getRoster(team.abbreviation);
-        const allPlayers: NHLRosterPlayer[] = [
+        const list = [
           ...(roster.forwards ?? []),
           ...(roster.defensemen ?? []),
           ...(roster.goalies ?? []),
         ];
-
-        for (const player of allPlayers) {
+        rosters.set(team.abbreviation, list);
+        for (const player of list) {
           if (!player.id) continue;
+          clubsByPlayer.set(player.id, [
+            ...(clubsByPlayer.get(player.id) ?? []),
+            team.abbreviation,
+          ]);
+        }
+      } catch (error) {
+        result.errors.push(
+          `${team.abbreviation}: ${error instanceof Error ? error.message : error}`,
+        );
+      }
+    }
+    for (const [playerId, clubs] of Array.from(clubsByPlayer)) {
+      if (clubs.length < 2) continue;
+      try {
+        const landing = await nhlClient.getPlayerLanding(playerId);
+        const current = (landing as { currentTeamAbbrev?: string }).currentTeamAbbrev;
+        if (current) clubsByPlayer.set(playerId, [current]);
+      } catch (error) {
+        result.errors.push(
+          `Player ${playerId} is on ${clubs.join(" and ")}: ${error instanceof Error ? error.message : error}`,
+        );
+      }
+    }
+
+    // Moves already on record, so one trade is never logged twice
+    const recentTrades = await prisma.transaction.findMany({
+      where: {
+        type: "TRADE",
+        date: { gte: new Date(Date.now() - 45 * 24 * 60 * 60 * 1000) },
+      },
+      select: { description: true, playersInvolved: true },
+    });
+    const recentTradeText = recentTrades
+      .map((tx) => `${tx.description} ${JSON.stringify(tx.playersInvolved)}`)
+      .join("\n");
+
+    // Sync rosters for all teams
+    for (const team of teams) {
+      try {
+        for (const player of rosters.get(team.abbreviation) ?? []) {
+          if (!player.id) continue;
+          // Still ambiguous, or settled as another club's player
+          const clubs = clubsByPlayer.get(player.id) ?? [];
+          if (clubs.length !== 1 || clubs[0] !== team.abbreviation) continue;
 
           const firstName = player.firstName?.default ?? "Unknown";
           const lastName = player.lastName?.default ?? "Unknown";
@@ -105,6 +143,8 @@ export async function GET(request: NextRequest) {
               const oldTeam = teams.find((t) => t.id === existing.currentTeamId);
               const playerName = `${firstName} ${lastName}`;
               const today = new Date();
+
+              if (recentTradeText.includes(playerName)) continue;
 
               // Single transaction per trade (on new team, referencing both)
               await prisma.transaction.create({

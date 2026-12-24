@@ -6,11 +6,15 @@
 import { z } from "zod";
 import { protectedProcedure, router } from "../trpc";
 import { prisma } from "@/lib/prisma";
+import {
+  CURRENT_SEASON_END,
+  CURRENT_SEASON_START,
+  SALARY_CAP,
+  getCapCeiling,
+} from "@/lib/season";
 import { getLatestSeason } from "@/server/services/value-batch";
+import { cleanTrades } from "@/server/services/trade-display";
 
-const SALARY_CAP = 95_500_000;
-const CURRENT_SEASON_START = 2025;
-const CURRENT_SEASON_END = 2026;
 
 async function getUserTeamId(
   session: { user?: { email?: string | null } },
@@ -128,6 +132,8 @@ export const dashboardRouter = router({
         nhlApiId: p.nhlApiId,
         aav: Number(p.contracts[0].aav),
         contractEndYear: p.contracts[0].endYear,
+        // Our contract data has no newer deal for this player
+        contractExpired: p.contracts[0].endYear < CURRENT_SEASON_END,
         points: p.seasonStats[0]?.points ?? 0,
         goals: p.seasonStats[0]?.goals ?? 0,
         gamesPlayed: p.seasonStats[0]?.gamesPlayed ?? 0,
@@ -260,7 +266,8 @@ export const dashboardRouter = router({
   getRecentTransactions: protectedProcedure.query(async () => {
     const raw = await prisma.transaction.findMany({
       orderBy: { date: "desc" },
-      take: 60,
+      // Generous, because repeats are filtered out below
+      take: 300,
       select: {
         id: true,
         type: true,
@@ -386,9 +393,10 @@ export const dashboardRouter = router({
       });
     }
 
-    // Sort by date descending
-    result.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
-    return result.slice(0, 25);
+    // Drop repeats and noise, newest first
+    const cleaned = cleanTrades(result);
+    cleaned.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
+    return cleaned.slice(0, 25);
   }),
 
   // ── Cap space breakdown for visual tracker ──
@@ -418,7 +426,7 @@ export const dashboardRouter = router({
       0,
     );
 
-    const projectedCeiling = Math.round(SALARY_CAP * 1.035);
+    const projectedCeiling = getCapCeiling(CURRENT_SEASON_START + 1);
 
     return {
       capCeiling: SALARY_CAP,

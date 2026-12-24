@@ -102,6 +102,27 @@ export default function AnalyticsDashboardPage() {
         </div>
       ) : (
         <div className="space-y-6">
+          {/* Beta access requests from the landing page (all time) */}
+          {data.accessRequests.length > 0 && (
+            <div className="rounded-md border border-border-subtle bg-surface-1 p-4">
+              <h3 className="text-sm font-semibold text-text-primary">
+                Access Requests ({data.accessRequests.length})
+              </h3>
+              <ul className="mt-3 max-h-60 divide-y divide-border-subtle overflow-y-auto">
+                {data.accessRequests.map((r) => (
+                  <li key={r.id} className="flex justify-between py-2 text-data-sm">
+                    <a href={`mailto:${r.email}`} className="text-text-primary hover:text-accent">
+                      {r.email}
+                    </a>
+                    <span className="text-text-muted">
+                      {new Date(r.timestamp).toLocaleDateString()}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+
           {/* Section 1 — Overview Cards */}
           <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
             <OverviewCard

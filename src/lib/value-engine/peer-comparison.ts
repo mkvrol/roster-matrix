@@ -3,6 +3,7 @@
 // Find comparable contracts and rank value
 // ──────────────────────────────────────────────
 
+import { CURRENT_SEASON_START, toSeasonKey } from "@/lib/season";
 import type { PrismaClient } from "@prisma/client";
 import type {
   Position,
@@ -47,7 +48,7 @@ export async function findComparableContracts(
         select: { season: true },
       })
     )?.season ??
-    "20242025";
+    toSeasonKey(CURRENT_SEASON_START);
 
   // Query comparable players
   const players = await prisma.player.findMany({

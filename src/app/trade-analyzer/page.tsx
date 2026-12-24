@@ -1,5 +1,6 @@
 "use client";
 
+import { CURRENT_SEASON_END, SALARY_CAP } from "@/lib/season";
 import { useState, useEffect, useRef, useMemo, Suspense } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { trpc } from "@/lib/trpc";
@@ -65,7 +66,6 @@ interface TradeSide {
   draftPicks: DraftPick[];
 }
 
-const SALARY_CAP = 95_500_000;
 
 // ── Main page ──
 
@@ -602,7 +602,7 @@ function DraftPickSection({
   disabled: boolean;
 }) {
   const [addOpen, setAddOpen] = useState(false);
-  const [year, setYear] = useState(2026);
+  const [year, setYear] = useState(CURRENT_SEASON_END);
   const [round, setRound] = useState(1);
 
   return (
@@ -633,7 +633,7 @@ function DraftPickSection({
             onChange={(e) => setYear(Number(e.target.value))}
             className="rounded border border-border-subtle bg-surface-2 px-2 py-1 text-data-xs text-text-primary outline-none"
           >
-            {[2025, 2026, 2027, 2028, 2029, 2030].map((y) => (
+            {[0, 1, 2, 3, 4].map((n) => CURRENT_SEASON_END + n).map((y) => (
               <option key={y} value={y}>
                 {y}
               </option>
@@ -1370,7 +1370,7 @@ function draftPickValue(round: number, year: number): number {
     6: 200_000,
     7: 100_000,
   };
-  const yearsOut = Math.max(0, year - 2026);
+  const yearsOut = Math.max(0, year - CURRENT_SEASON_END);
   const discount = Math.max(0.6, 1 - yearsOut * 0.1);
   return (base[round] ?? 100_000) * discount;
 }

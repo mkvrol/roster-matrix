@@ -4,6 +4,7 @@
 // ──────────────────────────────────────────────
 
 import { prisma } from "@/lib/prisma";
+import { CURRENT_SEASON_END, CURRENT_SEASON_START, toSeasonKey } from "@/lib/season";
 import { notifyScoreChanges } from "@/server/services/notifications";
 import {
   calculateValueScore,
@@ -39,20 +40,14 @@ export async function calculateAllValueScores(
     `[ValueBatch] Starting batch calculation for season ${targetSeason}`,
   );
 
-  // Delete existing scores for this season so we replace, not duplicate
-  await prisma.playerValueScore.deleteMany({
-    where: { season: targetSeason },
-  });
-
   // Fetch latest 2 seasons of stats so we can fall back to previous season
   // for players missing current-season data (e.g. Barkov injured all year)
   const players = await prisma.player.findMany({
     where: { isActive: true },
     include: {
       contracts: {
-        where: { status: "ACTIVE" },
         orderBy: { startYear: "desc" },
-        take: 1,
+        take: 5,
       },
       seasonStats: {
         orderBy: { season: "desc" },
@@ -82,7 +77,7 @@ export async function calculateAllValueScores(
   }> = [];
 
   for (const player of players) {
-    const contract = player.contracts[0];
+    const contract = pickCurrentContract(player.contracts);
     if (!contract) {
       skipped++;
       continue;
@@ -146,9 +141,7 @@ export async function calculateAllValueScores(
     group.forEach((s, i) => peerRanks.set(s.playerId, i + 1));
   });
 
-  // Batch insert all scores
-  await prisma.playerValueScore.createMany({
-    data: scores.map((s) => {
+  const rows = scores.map((s) => {
       const r = s.result;
       const m = r.meta;
       const componentScores = mapComponentScores(m.positionGroup, r.components);
@@ -169,8 +162,14 @@ export async function calculateAllValueScores(
         peerRank: peerRanks.get(s.playerId) ?? null,
         leagueRank: leagueRanks.get(s.playerId) ?? null,
       };
-    }),
-  });
+    });
+
+  // Replace this season's scores in one transaction, so a failed or timed-out
+  // run can never leave the site without scores.
+  await prisma.$transaction([
+    prisma.playerValueScore.deleteMany({ where: { season: targetSeason } }),
+    prisma.playerValueScore.createMany({ data: rows }),
+  ]);
 
   // Notify users about significant score changes
   try {
@@ -206,9 +205,8 @@ export async function calculateSinglePlayerScore(
     where: { id: playerId },
     include: {
       contracts: {
-        where: { status: "ACTIVE" },
         orderBy: { startYear: "desc" },
-        take: 1,
+        take: 5,
       },
       seasonStats: {
         orderBy: { season: "desc" },
@@ -229,7 +227,7 @@ export async function calculateSinglePlayerScore(
     },
   });
 
-  const contract = player.contracts[0];
+  const contract = pickCurrentContract(player.contracts);
   if (!contract) throw new Error("Player has no contract data");
 
   const posGroup = getPositionGroup(player.position as Position);
@@ -297,12 +295,26 @@ export async function calculateHistoricalValueScores(): Promise<BatchResult[]> {
 
 // ── Helpers ──
 
+/**
+ * The contract covering the current season. If a player's new deal hasn't been
+ * loaded yet, fall back to the most recent one that has already started so the
+ * player keeps a score instead of vanishing from the site.
+ */
+export function pickCurrentContract<T extends { startYear: number; endYear: number }>(
+  contracts: T[],
+): T | undefined {
+  const started = contracts
+    .filter((c) => c.startYear <= CURRENT_SEASON_START)
+    .sort((a, b) => b.startYear - a.startYear);
+  return started.find((c) => c.endYear >= CURRENT_SEASON_END) ?? started[0];
+}
+
 export async function getLatestSeason(): Promise<string> {
   const latest = await prisma.seasonStats.findFirst({
     orderBy: { season: "desc" },
     select: { season: true },
   });
-  return latest?.season ?? "20242025";
+  return latest?.season ?? toSeasonKey(CURRENT_SEASON_START);
 }
 
 function getAgeFromBirthDate(bd: Date | null): number {

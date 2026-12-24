@@ -19,6 +19,14 @@ function checkRateLimit(ip: string): boolean {
 export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
 
+  // Public form: no login needed, but still rate limited
+  if (pathname === "/api/request-access") {
+    const ip = request.headers.get("x-forwarded-for") ?? request.ip ?? "unknown";
+    return checkRateLimit(ip)
+      ? NextResponse.next()
+      : NextResponse.json({ error: "Too many requests" }, { status: 429 });
+  }
+
   // Skip auth pages and static files
   if (
     pathname === "/" ||

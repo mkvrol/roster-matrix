@@ -79,7 +79,8 @@ export async function createBulkNotifications(
 
 /**
  * After value batch recalculation, notify users who have
- * watched players with significant score changes (≥5 points).
+ * watched players with significant score changes (≥5 points) since the last
+ * alert they got for that player (or since the player was added).
  */
 export async function notifyScoreChanges(season: string) {
   // Get all watch list entries with their associated users
@@ -113,13 +114,35 @@ export async function notifyScoreChanges(season: string) {
 
   const scoreMap = new Map(latestScores.map((s) => [s.playerId, s.overallScore]));
 
+  // What each user was last told, so an unchanged score isn't re-sent daily
+  const previousAlerts = await prisma.notification.findMany({
+    where: {
+      type: "SCORE_CHANGE",
+      playerId: { in: playerIds },
+      userId: { in: Array.from(new Set(watchEntries.map((e) => e.watchList.userId))) },
+    },
+    orderBy: { createdAt: "desc" },
+    distinct: ["userId", "playerId"],
+    select: { userId: true, playerId: true, message: true },
+  });
+  const lastAlertedScore = new Map<string, number>();
+  for (const alert of previousAlerts) {
+    const match = alert.message.match(/\(now (\d+)\)/);
+    if (match) {
+      lastAlertedScore.set(`${alert.userId}:${alert.playerId}`, Number(match[1]));
+    }
+  }
+
   const notifications: CreateNotificationInput[] = [];
 
   for (const entry of watchEntries) {
     const currentScore = scoreMap.get(entry.playerId);
     if (currentScore == null || entry.scoreWhenAdded == null) continue;
 
-    const delta = currentScore - entry.scoreWhenAdded;
+    const baseline =
+      lastAlertedScore.get(`${entry.watchList.userId}:${entry.playerId}`) ??
+      entry.scoreWhenAdded;
+    const delta = currentScore - baseline;
     if (Math.abs(delta) < 5) continue;
 
     const direction = delta > 0 ? "increased" : "decreased";

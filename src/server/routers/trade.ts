@@ -7,11 +7,10 @@ import { z } from "zod";
 import type { Prisma } from "@prisma/client";
 import { protectedProcedure, router } from "../trpc";
 import { prisma } from "@/lib/prisma";
+import { CURRENT_SEASON_END, CURRENT_SEASON_START, SALARY_CAP } from "@/lib/season";
 import { getLatestSeason } from "@/server/services/value-batch";
 import { trackEvent } from "../services/analytics";
 
-const SALARY_CAP = 95_500_000;
-const CURRENT_SEASON_END = 2026;
 
 // ── Helpers ──
 
@@ -142,7 +141,7 @@ export const tradeRouter = router({
       const contracts = await prisma.contract.findMany({
         where: {
           player: { currentTeamId: input.teamId },
-          startYear: { lte: 2025 },
+          startYear: { lte: CURRENT_SEASON_START },
           endYear: { gte: CURRENT_SEASON_END },
         },
         select: { aav: true, endYear: true },

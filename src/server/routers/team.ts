@@ -5,11 +5,16 @@
 
 import { z } from "zod";
 import { protectedProcedure, router } from "../trpc";
+import { cleanTrades } from "@/server/services/trade-display";
 import { prisma } from "@/lib/prisma";
+import {
+  CURRENT_SEASON_END,
+  CURRENT_SEASON_START,
+  SALARY_CAP,
+  SALARY_CAP_FLOOR,
+  toSeasonKey,
+} from "@/lib/season";
 
-const SALARY_CAP = 95_500_000;
-const SALARY_CAP_FLOOR = 70_600_000;
-const CURRENT_SEASON_END = 2026;
 
 function getAge(birthDate: Date | null): number {
   if (!birthDate) return 27;
@@ -42,7 +47,7 @@ export const teamRouter = router({
         },
       });
 
-      // Only count contracts covering the current season (2025-26)
+      // Only count contracts covering the current season
       const contracts = await prisma.contract.findMany({
         where: {
           player: { currentTeamId: input.teamId, isActive: true },
@@ -88,8 +93,26 @@ export const teamRouter = router({
         }
       }
 
+      // Regulars whose current deal isn't loaded, so the UI can say the cap
+      // total is incomplete instead of presenting it as exact
+      const regulars = await prisma.player.findMany({
+        where: {
+          currentTeamId: input.teamId,
+          isActive: true,
+          OR: [
+            { seasonStats: { some: { season: toSeasonKey(CURRENT_SEASON_START), gamesPlayed: { gte: 10 } } } },
+            { goalieStats: { some: { season: toSeasonKey(CURRENT_SEASON_START), gamesPlayed: { gte: 5 } } } },
+          ],
+        },
+        select: { fullName: true },
+      });
+      const missingContracts = regulars
+        .map((p) => p.fullName)
+        .filter((name) => !seenNames.has(name));
+
       return {
         ...team,
+        missingContracts,
         cap: {
           totalCapHit,
           capFloor: SALARY_CAP_FLOOR,
@@ -249,10 +272,10 @@ export const teamRouter = router({
   getTransactions: protectedProcedure
     .input(z.object({ teamId: z.string() }))
     .query(async ({ input }) => {
-      return prisma.transaction.findMany({
+      const transactions = await prisma.transaction.findMany({
         where: { teamId: input.teamId },
         orderBy: { date: "desc" },
-        take: 20,
+        take: 60,
         select: {
           id: true,
           type: true,
@@ -261,6 +284,12 @@ export const teamRouter = router({
           date: true,
         },
       });
+      const seen = new Set<string>();
+      return cleanTrades(transactions)
+        .reverse()
+        .filter((tx) => !seen.has(tx.description) && !!seen.add(tx.description))
+        .reverse()
+        .slice(0, 20);
     }),
 
   // ── Current injuries ──
@@ -294,7 +323,7 @@ export const teamRouter = router({
         prisma.draftPick.findMany({
           where: {
             teamId: input.teamId,
-            year: { gte: 2025, lte: 2027 },
+            year: { gte: CURRENT_SEASON_END, lte: CURRENT_SEASON_END + 2 },
           },
           include: {
             originalTeam: { select: { abbreviation: true } },
@@ -304,7 +333,7 @@ export const teamRouter = router({
           where: {
             originalTeamId: input.teamId,
             teamId: { not: input.teamId },
-            year: { gte: 2025, lte: 2027 },
+            year: { gte: CURRENT_SEASON_END, lte: CURRENT_SEASON_END + 2 },
           },
           include: {
             team: { select: { abbreviation: true } },

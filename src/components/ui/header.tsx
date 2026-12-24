@@ -4,20 +4,16 @@ import { useState, useRef, useEffect } from "react";
 import { useSession, signOut } from "next-auth/react";
 import { useRouter } from "next/navigation";
 import { trpc } from "@/lib/trpc";
+import { CURRENT_SEASON_START, toShortLabel } from "@/lib/season";
 import { cn } from "@/lib/utils";
 import { ChevronDown, LogOut, Settings } from "lucide-react";
 import { NotificationCenter } from "@/components/ui/notification-center";
 import { TeamLogo } from "@/components/ui/team-logo";
 
-const seasons = ["2025-26", "2024-25", "2023-24", "2022-23", "2021-22"];
-
 export function Header() {
-  const [selectedSeason, setSelectedSeason] = useState(seasons[0]);
-  const [seasonOpen, setSeasonOpen] = useState(false);
   const [userMenuOpen, setUserMenuOpen] = useState(false);
   const { data: session } = useSession();
   const router = useRouter();
-  const seasonRef = useRef<HTMLDivElement>(null);
   const userRef = useRef<HTMLDivElement>(null);
 
   const userName = session?.user?.name ?? "User";
@@ -30,9 +26,6 @@ export function Header() {
   // Close dropdowns on outside click
   useEffect(() => {
     function handleClick(e: MouseEvent) {
-      if (seasonRef.current && !seasonRef.current.contains(e.target as Node)) {
-        setSeasonOpen(false);
-      }
       if (userRef.current && !userRef.current.contains(e.target as Node)) {
         setUserMenuOpen(false);
       }
@@ -42,9 +35,6 @@ export function Header() {
   }, []);
 
   // Keyboard navigation for dropdowns
-  const handleSeasonKeyDown = (e: React.KeyboardEvent) => {
-    if (e.key === "Escape") setSeasonOpen(false);
-  };
   const handleUserKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === "Escape") setUserMenuOpen(false);
   };
@@ -58,45 +48,9 @@ export function Header() {
           <span className="hidden text-data-xs uppercase tracking-widest text-text-muted sm:inline">
             Season
           </span>
-          <div className="relative" ref={seasonRef} onKeyDown={handleSeasonKeyDown}>
-            <button
-              onClick={() => setSeasonOpen(!seasonOpen)}
-              aria-expanded={seasonOpen}
-              aria-haspopup="listbox"
-              aria-label={`Season selector: ${selectedSeason}`}
-              className="flex items-center gap-1.5 rounded-md border border-border-subtle bg-surface-2 px-2.5 py-1 text-data-sm font-medium text-text-primary transition-colors hover:border-border"
-            >
-              {selectedSeason}
-              <ChevronDown className="h-3 w-3 text-text-muted" aria-hidden="true" />
-            </button>
-            {seasonOpen && (
-              <div
-                role="listbox"
-                aria-label="Select season"
-                className="absolute left-0 top-full z-50 mt-1 w-full rounded-md border border-border-subtle bg-surface-2 py-1 shadow-lg"
-              >
-                {seasons.map((s) => (
-                  <button
-                    key={s}
-                    role="option"
-                    aria-selected={s === selectedSeason}
-                    onClick={() => {
-                      setSelectedSeason(s);
-                      setSeasonOpen(false);
-                    }}
-                    className={cn(
-                      "w-full px-2.5 py-1.5 text-left text-data-sm transition-colors hover:bg-surface-3",
-                      s === selectedSeason
-                        ? "text-accent"
-                        : "text-text-secondary",
-                    )}
-                  >
-                    {s}
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
+          <span className="rounded-md border border-border-subtle bg-surface-2 px-2.5 py-1 text-data-sm font-medium text-text-primary">
+            {toShortLabel(CURRENT_SEASON_START)}
+          </span>
         </div>
         <div className="hidden h-4 w-px bg-border-subtle sm:block" aria-hidden="true" />
         <span className="hidden font-data text-data-xs text-text-muted sm:inline">

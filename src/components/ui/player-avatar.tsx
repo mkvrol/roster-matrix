@@ -1,5 +1,6 @@
 "use client";
 
+import { CURRENT_SEASON_START, toSeasonKey } from "@/lib/season";
 import { useState } from "react";
 import { cn } from "@/lib/utils";
 
@@ -23,7 +24,7 @@ interface PlayerAvatarProps {
 }
 
 function getNhlCdnUrl(nhlApiId: number, teamAbbrev: string): string {
-  return `https://assets.nhle.com/mugs/nhl/20252026/${teamAbbrev}/${nhlApiId}.png`;
+  return `https://assets.nhle.com/mugs/nhl/${toSeasonKey(CURRENT_SEASON_START)}/${teamAbbrev}/${nhlApiId}.png`;
 }
 
 export function PlayerAvatar({

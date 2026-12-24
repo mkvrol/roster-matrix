@@ -1,5 +1,6 @@
 "use client";
 
+import { CURRENT_SEASON_END } from "@/lib/season";
 import { useState, useMemo, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { trpc } from "@/lib/trpc";
@@ -237,7 +238,7 @@ export function TeamPageContent({ initialAbbrev }: { initialAbbrev?: string }) {
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart data={capBarData} layout="vertical" barCategoryGap={0}>
                   <CartesianGrid strokeDasharray="3 3" stroke="#333" horizontal={false} />
-                  <XAxis type="number" hide domain={[0, Math.max(ov.cap.totalCapHit * 1.05, 95_000_000)]} />
+                  <XAxis type="number" hide domain={[0, Math.max(ov.cap.totalCapHit * 1.05, ov.cap.capCeiling * 1.02)]} />
                   <YAxis type="category" dataKey="name" hide />
                   <RechartsTooltip
                     contentStyle={{ backgroundColor: "#1a1a2e", border: "1px solid #333", borderRadius: "4px" }}
@@ -247,8 +248,8 @@ export function TeamPageContent({ initialAbbrev }: { initialAbbrev?: string }) {
                   <Bar dataKey="F" stackId="a" fill="#3b82f6" name="Forwards" />
                   <Bar dataKey="D" stackId="a" fill="#10b981" name="Defense" />
                   <Bar dataKey="G" stackId="a" fill="#f59e0b" name="Goalies" />
-                  <ReferenceLine x={70_600_000} stroke="#ef4444" strokeDasharray="5 5" strokeWidth={1.5} />
-                  <ReferenceLine x={95_500_000} stroke="#f97316" strokeDasharray="5 5" strokeWidth={1.5} />
+                  <ReferenceLine x={ov.cap.capFloor} stroke="#ef4444" strokeDasharray="5 5" strokeWidth={1.5} />
+                  <ReferenceLine x={ov.cap.capCeiling} stroke="#f97316" strokeDasharray="5 5" strokeWidth={1.5} />
                 </BarChart>
               </ResponsiveContainer>
             </div>
@@ -256,9 +257,16 @@ export function TeamPageContent({ initialAbbrev }: { initialAbbrev?: string }) {
               <span className="flex items-center gap-1"><span className="inline-block h-2.5 w-2.5 rounded-sm bg-[#3b82f6]" />F: {fmtCap(ov.cap.capByPosition.F)}</span>
               <span className="flex items-center gap-1"><span className="inline-block h-2.5 w-2.5 rounded-sm bg-[#10b981]" />D: {fmtCap(ov.cap.capByPosition.D)}</span>
               <span className="flex items-center gap-1"><span className="inline-block h-2.5 w-2.5 rounded-sm bg-[#f59e0b]" />G: {fmtCap(ov.cap.capByPosition.G)}</span>
-              <span className="flex items-center gap-1"><span className="inline-block h-0.5 w-4 border-t-2 border-dashed border-[#ef4444]" />Floor: $70.6M</span>
-              <span className="flex items-center gap-1"><span className="inline-block h-0.5 w-4 border-t-2 border-dashed border-[#f97316]" />Cap: $95.5M</span>
+              <span className="flex items-center gap-1"><span className="inline-block h-0.5 w-4 border-t-2 border-dashed border-[#ef4444]" />Floor: {fmtCap(ov.cap.capFloor)}</span>
+              <span className="flex items-center gap-1"><span className="inline-block h-0.5 w-4 border-t-2 border-dashed border-[#f97316]" />Cap: {fmtCap(ov.cap.capCeiling)}</span>
             </div>
+            {ov.missingContracts.length > 0 && (
+              <p className="mt-2 text-data-xs text-warning" title={ov.missingContracts.join(", ")}>
+                Cap totals are incomplete: no current contract on file for{" "}
+                {ov.missingContracts.length} regular
+                {ov.missingContracts.length === 1 ? "" : "s"}.
+              </p>
+            )}
           </div>
         </div>
 
@@ -633,7 +641,7 @@ function RosterGroup({
                   {p.contract ? fmtCap(p.contract.aav) : "—"}
                 </td>
                 <td className="px-3 py-2 text-right font-mono text-data-sm text-text-secondary">
-                  {p.yearsRemaining} yr
+                  {p.contract ? `${Math.max(0, p.yearsRemaining)} yr` : "—"}
                 </td>
                 <td className="px-3 py-2 text-right">
                   {p.value ? <ValueBadge score={p.value.overallScore} size="sm" /> : <span className="text-data-xs text-text-muted">—</span>}
@@ -673,7 +681,7 @@ function RosterGroup({
 }
 
 function DraftPickGrid({ data }: { data: DraftPicksData }) {
-  const years = [2025, 2026, 2027];
+  const years = [0, 1, 2].map((n) => CURRENT_SEASON_END + n);
   const rounds = [1, 2, 3, 4, 5, 6, 7];
 
   const getCell = (round: number, year: number) => {

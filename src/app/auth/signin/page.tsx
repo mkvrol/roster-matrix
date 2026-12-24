@@ -1,7 +1,7 @@
 "use client";
 
-import { useState } from "react";
-import { signIn } from "next-auth/react";
+import { useEffect, useState } from "react";
+import { getProviders, signIn } from "next-auth/react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 
@@ -35,6 +35,13 @@ export default function SignInPage() {
       setIsLoading(false);
     }
   }
+
+  const [googleEnabled, setGoogleEnabled] = useState(false);
+  useEffect(() => {
+    getProviders()
+      .then((providers) => setGoogleEnabled(!!providers?.google))
+      .catch(() => setGoogleEnabled(false));
+  }, []);
 
   function handleGoogleSignIn() {
     signIn("google", { callbackUrl: "/dashboard" });
@@ -113,6 +120,8 @@ export default function SignInPage() {
             </button>
           </form>
 
+          {googleEnabled && (
+            <>
           {/* Divider */}
           <div className="my-6 flex items-center gap-3">
             <div className="h-px flex-1 bg-border-subtle" />
@@ -145,6 +154,8 @@ export default function SignInPage() {
             </svg>
             Sign in with Google
           </button>
+            </>
+          )}
 
           {/* Demo shortcut */}
           <div className="mt-4 border-t border-border-subtle pt-4">

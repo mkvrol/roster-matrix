@@ -11,6 +11,7 @@ async function fetchJSON(url: string): Promise<any | null> {
   try {
     const res = await fetch(url, {
       headers: { Accept: "application/json" },
+      cache: "no-store",
       signal: AbortSignal.timeout(10000),
     });
     if (!res.ok) return null;

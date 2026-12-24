@@ -44,6 +44,7 @@ async function fetchWithRetry<T>(path: string): Promise<T> {
 
       const response = await fetch(url, {
         headers: { Accept: "application/json" },
+        cache: "no-store",
         signal: AbortSignal.timeout(15000),
       });
 

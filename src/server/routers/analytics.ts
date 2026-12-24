@@ -270,7 +270,19 @@ export const analyticsRouter = router({
         .slice(0, 15)
         .map(([query, count]) => ({ query, count }));
 
+      const accessRequests = await prisma.analyticsEvent.findMany({
+        where: { eventType: "ACCESS_REQUEST" },
+        select: { id: true, metadata: true, timestamp: true },
+        orderBy: { timestamp: "desc" },
+        take: 100,
+      });
+
       return {
+        accessRequests: accessRequests.map((r) => ({
+          id: r.id,
+          email: String((r.metadata as { email?: unknown } | null)?.email ?? ""),
+          timestamp: r.timestamp,
+        })),
         overview: {
           totalPageViews,
           uniqueUsers,

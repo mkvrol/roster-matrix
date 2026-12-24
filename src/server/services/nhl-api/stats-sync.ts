@@ -2,6 +2,7 @@ import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import type { NHLSeasonTotal } from "@/lib/nhl-api-types";
 import { nhlClient } from "./nhl-client";
+import { syncCurrentSeasonStats } from "./current-season-sync";
 
 export interface StatsSyncResult {
   skaterStats: number;
@@ -11,10 +12,9 @@ export interface StatsSyncResult {
   details: string[];
 }
 
+// Must match every other writer/reader: "20262027", never "2026-27".
 function formatSeason(seasonId: number): string {
-  const startYear = Math.floor(seasonId / 10000);
-  const endYear = seasonId % 10000;
-  return `${startYear}-${String(endYear).slice(2)}`;
+  return String(seasonId);
 }
 
 function parseToiMinutes(toi: string | undefined | null): number | null {
@@ -257,6 +257,8 @@ async function syncPlayerStats(
 export async function syncStats(
   currentSeasonOnly = false,
 ): Promise<StatsSyncResult> {
+  if (currentSeasonOnly) return syncCurrentSeasonStats();
+
   const result: StatsSyncResult = {
     skaterStats: 0,
     goalieStats: 0,

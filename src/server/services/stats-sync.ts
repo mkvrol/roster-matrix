@@ -4,6 +4,7 @@
 // ──────────────────────────────────────────────
 
 import { PrismaClient, Prisma } from "@prisma/client";
+import { CURRENT_SEASON_END } from "../../lib/season";
 
 const NHL_API = "https://api-web.nhle.com/v1";
 const NHL_STATS_API = "https://api.nhle.com/stats/rest/en";
@@ -1115,8 +1116,7 @@ export async function createHistoricalContracts(
       if (!teamId) continue;
 
       // Mark historical contracts that have already ended as EXPIRED
-      const currentSeasonEnd = 2026;
-      const status = endYear <= currentSeasonEnd ? "EXPIRED" : "ACTIVE";
+      const status = endYear < CURRENT_SEASON_END ? "EXPIRED" : "ACTIVE";
 
       try {
         await prisma.contract.create({

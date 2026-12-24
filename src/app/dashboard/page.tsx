@@ -1,5 +1,6 @@
 "use client";
 
+import { CURRENT_SEASON_START, toShortLabel } from "@/lib/season";
 import { useRouter } from "next/navigation";
 import { trpc } from "@/lib/trpc";
 import { cn } from "@/lib/utils";
@@ -139,7 +140,7 @@ function CapSpaceTracker() {
         <div>
           <div className="mb-1.5 flex items-center justify-between">
             <span className="text-data-sm text-text-secondary">
-              2025–26 Cap Usage
+              {toShortLabel(CURRENT_SEASON_START)} Cap Usage
             </span>
             <span className="font-mono text-data-sm text-text-primary">
               {formatCap(data.currentCapHit)} / {formatCap(data.capCeiling)}
@@ -168,7 +169,7 @@ function CapSpaceTracker() {
         <div>
           <div className="mb-1.5 flex items-center justify-between">
             <span className="text-data-sm text-text-secondary">
-              2026–27 Projected
+              {toShortLabel(CURRENT_SEASON_START + 1)} Projected
             </span>
             <span className="font-mono text-data-sm text-text-primary">
               {formatCap(data.projectedNextYear)} /{" "}
@@ -256,7 +257,17 @@ function TeamSnapshot() {
       key: "aav",
       header: "AAV",
       accessor: (row) => (
-        <span className="text-text-secondary">{formatAAV(row.aav)}</span>
+        <span className="text-text-secondary">
+          {formatAAV(row.aav)}
+          {row.contractExpired && (
+            <span
+              className="ml-1 text-data-xs text-warning"
+              title="This contract has ended and no newer deal is on file"
+            >
+              exp.
+            </span>
+          )}
+        </span>
       ),
       sortValue: (row) => row.aav,
       align: "right" as const,
@@ -524,7 +535,7 @@ function getTradeInfo(tx: RecentTransaction): TradeInfo | null {
 }
 
 function formatSends(sends: string[]): string {
-  if (sends.length === 0) return "TBD";
+  if (sends.length === 0) return "Not reported";
   return sends
     .map((s) =>
       s.replace(/\bRound\s+/i, "R")

@@ -4,6 +4,7 @@
 // production, age, comparables, and market trends
 // ──────────────────────────────────────────────
 
+import { CURRENT_SEASON_START, SALARY_CAP } from "@/lib/season";
 import type { PrismaClient } from "@prisma/client";
 import type {
   Position,
@@ -16,7 +17,7 @@ import { getPositionGroup } from "./index";
 // The NHL salary cap has grown ~3% per year on average since the 2020 flat cap era ended.
 // Project forward using a modest growth rate.
 const CAP_GROWTH_RATE = 0.035; // 3.5% per year
-const CURRENT_CAP = 95_500_000; // 2025-26 cap
+const CURRENT_CAP = SALARY_CAP;
 
 function inflationMultiplier(yearsOut: number): number {
   return Math.pow(1 + CAP_GROWTH_RATE, yearsOut);
@@ -121,8 +122,8 @@ export async function projectNextContract(
   const position = input.player.position;
   const posGroup = getPositionGroup(position);
   const age = resolveAge(input.player.birthDate, input.player.age);
-  const ageAtExpiry = age + Math.max(0, input.contract.endYear - 2025);
-  const yearsUntilExpiry = Math.max(1, input.contract.endYear - 2025);
+  const ageAtExpiry = age + Math.max(0, input.contract.endYear - CURRENT_SEASON_START);
+  const yearsUntilExpiry = Math.max(1, input.contract.endYear - CURRENT_SEASON_START);
 
   // Calculate current production level
   let pointsPer82 = 0;

@@ -8,16 +8,17 @@ import { z } from "zod";
 import { TRPCError } from "@trpc/server";
 import { protectedProcedure, analystProcedure, router } from "../trpc";
 import { prisma } from "@/lib/prisma";
+import { CURRENT_SEASON_END, SALARY_CAP } from "@/lib/season";
 import {
   isAIEnabled,
-  getAIClient,
   SYSTEM_PROMPT,
   generateText,
   generateJSON,
-  MODEL,
-  withRetry,
+  callModel,
+  parseJSONReply,
 } from "../services/ai";
 import { getLatestSeason } from "../services/value-batch";
+import { parseStructuredTrade } from "../services/trade-display";
 import { trackEvent } from "../services/analytics";
 
 async function getUserId(
@@ -31,8 +32,6 @@ async function getUserId(
   return user?.id ?? null;
 }
 
-const SALARY_CAP = 95_500_000;
-const CURRENT_SEASON_END = 2026;
 
 function requireAI() {
   if (!isAIEnabled()) {
@@ -332,7 +331,7 @@ Write a professional team briefing with these sections:
 6. **Recommended Actions** — Prioritized list of 3-5 specific action items.
 
 Write in concise, executive language. No fluff. Use specific numbers throughout.`,
-        { maxTokens: 3000, temperature: 0.4 },
+        { maxTokens: 3000 },
       );
 
       return {
@@ -722,8 +721,8 @@ Provide a specific recommended approach for the GM, including:
 - Timing considerations
 - Suggested term and structure (front-loaded, even, etc.)
 
-Be specific with dollar amounts throughout. Reference the salary cap ($95.5M) context. Write in executive language.`,
-        { maxTokens: 3500, temperature: 0.4 },
+Be specific with dollar amounts throughout. Reference the salary cap (${fmtAAV(SALARY_CAP)}) context. Write in executive language.`,
+        { maxTokens: 3500 },
       );
 
       return {
@@ -780,6 +779,12 @@ Be specific with dollar amounts throughout. Reference the salary cap ($95.5M) co
         involvedNames = involved.map((p: { name?: string; fullName?: string }) =>
           (p.name ?? p.fullName ?? "").trim()
         ).filter(Boolean);
+      }
+
+      // Trades from the NHL feed are stored as { team1: { sends }, team2: { sends } }
+      const structured = parseStructuredTrade(involved);
+      if (structured) {
+        involvedNames = [...structured.team1.sends, ...structured.team2.sends];
       }
 
       const allNames = Array.from(new Set([...playerNames, ...involvedNames]));
@@ -846,7 +851,12 @@ Be specific with dollar amounts throughout. Reference the salary cap ($95.5M) co
       // Identify the two teams involved
       const teamA = transaction.team;
       // Try to find team B from description or player data
-      const otherTeamMatch = desc.match(/(?:from|to)\s+(?:the\s+)?([A-Z]{2,3})/);
+      const structuredOther = structured
+        ? [structured.team1, structured.team2].find(
+            (side) => side.abbreviation !== teamA.abbreviation,
+          )?.abbreviation
+        : undefined;
+      const otherTeamMatch = structuredOther ? ["", structuredOther] : desc.match(/(?:from|to)\s+(?:the\s+)?([A-Z]{2,3})/);
       let teamB = otherTeamMatch
         ? await prisma.team.findFirst({
             where: { abbreviation: otherTeamMatch[1] },
@@ -892,6 +902,13 @@ Be specific with dollar amounts throughout. Reference the salary cap ($95.5M) co
         `Grade this NHL trade.
 
 TRANSACTION: ${desc}
+${
+  structured
+    ? [structured.team1, structured.team2]
+        .map((side) => `${side.abbreviation} sends: ${side.sends.join(", ") || "not reported"}`)
+        .join("\n")
+    : ""
+}
 
 TEAM A: ${teamA.name} (${teamA.abbreviation})
 Cap Hit: ${fmtAAV(teamACap.capHit)} | Cap Space: ${fmtAAV(teamACap.capSpace)}
@@ -1292,45 +1309,18 @@ ${JSON.stringify(playerData, null, 0)}
 USER REQUEST: ${input.message}`,
       });
 
-      const ai = getAIClient();
-      const response = await withRetry(() =>
-        ai.messages.create({
-          model: MODEL,
-          max_tokens: 4096,
-          temperature: 0.3,
-          system: scoutSystemPrompt,
-          messages,
-        }),
-      );
-
-      const block = response.content[0];
-      if (block.type !== "text") {
-        throw new TRPCError({
-          code: "INTERNAL_SERVER_ERROR",
-          message: "Unexpected AI response format",
-        });
-      }
+      const reply = await callModel({
+        system: scoutSystemPrompt,
+        messages,
+        maxTokens: 4096,
+      });
 
       let parsed: { message: string; players: Array<{ id: string; name: string; fit: string }> };
       try {
-        // Strip markdown code fences if Claude wrapped the JSON
-        let jsonText = block.text.trim();
-        if (jsonText.startsWith("```")) {
-          jsonText = jsonText.replace(/^```(?:json)?\s*\n?/, "").replace(/\n?```\s*$/, "");
-        }
-        parsed = JSON.parse(jsonText);
+        parsed = parseJSONReply(reply);
+        if (!Array.isArray(parsed.players)) parsed.players = [];
       } catch {
-        // If still not valid JSON, try to extract JSON from the text
-        const jsonMatch = block.text.match(/\{[\s\S]*"message"\s*:[\s\S]*"players"\s*:[\s\S]*\}/);
-        if (jsonMatch) {
-          try {
-            parsed = JSON.parse(jsonMatch[0]);
-          } catch {
-            parsed = { message: block.text, players: [] };
-          }
-        } else {
-          parsed = { message: block.text, players: [] };
-        }
+        parsed = { message: reply, players: [] };
       }
 
       // Enrich player references with full data
@@ -1369,7 +1359,7 @@ USER REQUEST: ${input.message}`,
         message: parsed.message,
         players: enrichedPlayers,
         // Return the raw assistant content for conversation history
-        rawResponse: block.text,
+        rawResponse: reply,
       };
     }),
 });

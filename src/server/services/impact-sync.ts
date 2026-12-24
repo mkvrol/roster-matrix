@@ -3,6 +3,7 @@
 // from NHL API game-by-game data
 // ──────────────────────────────────────────────
 
+import { CURRENT_SEASON_START, toSeasonKey } from "../../lib/season";
 import { PrismaClient, Prisma } from "@prisma/client";
 
 const NHL_API = "https://api-web.nhle.com/v1";
@@ -363,13 +364,9 @@ function processGoalieGameLog(
 }
 
 // ── Default seasons to sync (current + 4 prior) ──
-const DEFAULT_SEASONS = [
-  "20252026",
-  "20242025",
-  "20232024",
-  "20222023",
-  "20212022",
-];
+const DEFAULT_SEASONS = [0, 1, 2, 3, 4].map((n) =>
+  toSeasonKey(CURRENT_SEASON_START - n),
+);
 
 // ── Main sync function ──
 

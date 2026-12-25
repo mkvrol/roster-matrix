@@ -34,6 +34,27 @@ export function formatSeasonLabel(season: string): string {
   return `${start}–${start + 1}`;
 }
 
+const FULL_SEASON_GAMES = 82;
+
+/**
+ * About how many games each team has played this season, so a player in
+ * December isn't measured against a full year. Runs October 1 to April 15.
+ */
+export function teamGamesSoFar(now: Date = new Date()): number {
+  const startYear = getSeasonStartYear(now);
+  const start = Date.UTC(startYear, 9, 1);
+  const end = Date.UTC(startYear + 1, 3, 15);
+  // Summer: the numbers on file are from the season that just ended
+  if (now.getTime() < start) return FULL_SEASON_GAMES;
+  const share = Math.min(1, (now.getTime() - start) / (end - start));
+  return Math.max(1, Math.round(share * FULL_SEASON_GAMES));
+}
+
+/** A running total at the pace of a full season. */
+export function fullSeasonPace(total: number, now: Date = new Date()): number {
+  return (total * FULL_SEASON_GAMES) / teamGamesSoFar(now);
+}
+
 // Upper / lower limits announced by the NHL and NHLPA.
 const CAP_LIMITS: Record<number, { ceiling: number; floor: number }> = {
   2024: { ceiling: 88_000_000, floor: 65_000_000 },

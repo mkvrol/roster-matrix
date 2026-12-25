@@ -107,16 +107,17 @@ export const dashboardRouter = router({
             assists: true,
           },
         },
+        // One score per season, newest first: the trend line reads them in order
         valueScores: {
-          orderBy: { calculatedAt: "desc" as const },
+          orderBy: { season: "desc" as const },
           take: 6,
-          select: { overallScore: true, grade: true },
+          select: { season: true, overallScore: true, grade: true },
         },
       },
     });
 
     const result = players
-      .filter((p) => p.valueScores.length > 0 && p.contracts.length > 0)
+      .filter((p) => p.valueScores[0]?.season === season && p.contracts.length > 0)
       .map((p) => ({
         playerId: p.id,
         playerName: p.fullName,

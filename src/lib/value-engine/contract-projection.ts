@@ -135,7 +135,10 @@ export async function projectNextContract(
   // Get base AAV from production
   let aavRange: { low: number; mid: number; high: number };
   if (posGroup === "G" && input.goalie) {
-    aavRange = goalieAAVFromStats(input.goalie.savePercentage, input.goalie.gamesStarted);
+    aavRange = goalieAAVFromStats(
+      input.goalie.savePercentage,
+      (input.goalie.gamesStarted * 82) / (input.seasonGames ?? 82),
+    );
   } else {
     aavRange = baseAAVFromProduction(pointsPer82, position);
   }

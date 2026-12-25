@@ -7,7 +7,9 @@ import { getTeamCaps } from "@/server/services/cap";
 import { z } from "zod";
 import { protectedProcedure, router } from "../trpc";
 import { prisma } from "@/lib/prisma";
-import { CURRENT_SEASON_END, SALARY_CAP, formatSeasonLabel } from "@/lib/season";
+import { CURRENT_SEASON_END, SALARY_CAP, formatSeasonLabel,
+  fullSeasonPace,
+} from "@/lib/season";
 import { getLatestSeason } from "@/server/services/value-batch";
 
 
@@ -573,7 +575,10 @@ export const leagueRouter = router({
         const age = getAge(c.player.birthDate);
         const stats = c.player.seasonStats?.[0] ?? null;
         const goalieS = c.player.goalieStats?.[0] ?? null;
-        const projection = estimateNextAAV(c.player.position, age, c.endYear, stats, goalieS);
+        const projection = estimateNextAAV(
+          c.player.position, age, c.endYear, stats,
+          goalieS && { ...goalieS, gamesStarted: fullSeasonPace(goalieS.gamesStarted) },
+        );
         return {
           playerId: c.player.id,
           playerName: c.player.fullName,
@@ -950,6 +955,17 @@ export const leagueRouter = router({
         },
       });
 
+      // The starter is whoever has started most for his current team
+      const mostStarts = new Map<string, number>();
+      const leaders = await prisma.goalieStats.findMany({
+        where: { season, player: { isActive: true, currentTeamId: { not: null } } },
+        select: { gamesStarted: true, player: { select: { currentTeam: { select: { abbreviation: true } } } } },
+      });
+      for (const l of leaders) {
+        const team = l.player.currentTeam?.abbreviation ?? "";
+        mostStarts.set(team, Math.max(mostStarts.get(team) ?? 0, l.gamesStarted));
+      }
+
       let rows = players
         .filter((p) => p.goalieStats.length > 0)
         .map((p) => {
@@ -979,16 +995,20 @@ export const leagueRouter = router({
             highDangerSavePct: Number(gs.highDangerSavePct),
             overallScore: vs?.overallScore ?? null,
             grade: vs?.grade ?? null,
-            role: gamesStarted >= 40 ? ("Starter" as const) : ("Backup" as const),
+            role:
+              gamesStarted > 0 &&
+              gamesStarted === mostStarts.get(p.currentTeam?.abbreviation ?? "")
+                ? ("Starter" as const)
+                : ("Backup" as const),
             yearsRemaining: contract ? contract.endYear - CURRENT_SEASON_END : 0,
           };
         });
 
       // Apply filters
       if (input.roleFilter === "starter") {
-        rows = rows.filter((r) => r.gamesStarted >= 40);
+        rows = rows.filter((r) => r.role === "Starter");
       } else if (input.roleFilter === "backup") {
-        rows = rows.filter((r) => r.gamesStarted < 40);
+        rows = rows.filter((r) => r.role === "Backup");
       }
       if (input.minGamesStarted !== undefined) {
         rows = rows.filter((r) => r.gamesStarted >= input.minGamesStarted!);

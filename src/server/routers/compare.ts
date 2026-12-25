@@ -53,6 +53,7 @@ export const compareRouter = router({
               advancedStats: { where: { season }, take: 1 },
               goalieStats: { where: { season }, take: 1 },
               valueScores: {
+                where: { season },
                 orderBy: { calculatedAt: "desc" as const },
                 take: 1,
               },

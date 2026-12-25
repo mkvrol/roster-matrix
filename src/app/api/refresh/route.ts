@@ -8,6 +8,7 @@ export const maxDuration = 300;
 // one never gets cut off by the five-minute limit.
 const ORDER: [JobKey, number][] = [
   ["cleanup", 60],
+  ["alerts", 60],
   ["rosters", 120],
   ["contracts", 180],
   ["stats", 150],

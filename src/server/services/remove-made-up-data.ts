@@ -60,3 +60,9 @@ export async function removeMadeUpData() {
     analyticsEvents: events,
   };
 }
+
+/** Every score alert so far compared a player with a random starting score. */
+export async function removeOldAlerts() {
+  const { count } = await prisma.notification.deleteMany({ where: { type: "SCORE_CHANGE" } });
+  return { alerts: count };
+}

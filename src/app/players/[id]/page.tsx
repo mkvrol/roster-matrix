@@ -459,8 +459,11 @@ function generatePlayerSummary(profile: Profile): string | null {
   }
 
   // ── Sentence 3: Value score drivers ──
-  const strengthLabels = strengths.map(([, c]) => c.label.toLowerCase());
-  const weaknessLabels = weaknesses.map(([, c]) => c.label.toLowerCase());
+  // Lower case for a sentence, but keep GSAA and WAR as they are
+  const inSentence = (label: string) =>
+    label.replace(/[A-Za-z]+/g, (w) => (w === w.toUpperCase() ? w : w.toLowerCase()));
+  const strengthLabels = strengths.map(([, c]) => inSentence(c.label));
+  const weaknessLabels = weaknesses.map(([, c]) => inSentence(c.label));
 
   if (overall >= 70 && strengths.length >= 2) {
     sentences.push(`His ${grade.toLowerCase()} rating of ${overall} is driven by standout ${strengthLabels[0]} and ${strengthLabels[1]} scores.`);

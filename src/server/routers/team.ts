@@ -50,7 +50,6 @@ export const teamRouter = router({
       });
 
       const cap = await getTeamCap(input.teamId);
-      const known = new Set(cap.players.map((p) => p.name));
 
       const capByPosition = { F: 0, D: 0, G: 0 };
       for (const p of cap.players) {
@@ -64,6 +63,7 @@ export const teamRouter = router({
         where: {
           currentTeamId: input.teamId,
           isActive: true,
+          contracts: { none: { status: "ACTIVE" } },
           OR: [
             { seasonStats: { some: { season: toSeasonKey(CURRENT_SEASON_START), gamesPlayed: { gte: 10 } } } },
             { goalieStats: { some: { season: toSeasonKey(CURRENT_SEASON_START), gamesPlayed: { gte: 5 } } } },
@@ -71,9 +71,7 @@ export const teamRouter = router({
         },
         select: { fullName: true },
       });
-      const missingContracts = regulars
-        .map((p) => p.fullName)
-        .filter((name) => !known.has(name));
+      const missingContracts = regulars.map((p) => p.fullName);
 
       return {
         ...team,
@@ -146,6 +144,7 @@ export const teamRouter = router({
             take: 1,
           },
           valueScores: {
+            where: { season },
             orderBy: { calculatedAt: "desc" },
             select: {
               overallScore: true,

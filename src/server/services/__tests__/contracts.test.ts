@@ -8,10 +8,12 @@ import {
   currentContract, entryLevelLastSeason, futureContract, parseOther, pastContract, protection,
   type CsvRow, type OtherSource,
 } from "../contracts/contract-rules";
+import { fullSeasonPace, teamGamesSoFar } from "@/lib/season";
 import { parseCsv } from "../contracts/csv";
 import { dateWindows } from "../impact-sync";
 import { advancedRow, leagueSavePct } from "../nhl-api/advanced-sync";
 import { isRealTransaction } from "../remove-made-up-data";
+import { pickSeason } from "../value-batch";
 import { isRefreshDue, nextHistorySeason } from "../sync-jobs";
 
 const YEAR = 2026;
@@ -148,4 +150,25 @@ it("reloads past seasons newest first, then stops", () => {
 it("asks for games in windows that stay under the NHL's row limit", () => {
   const w = dateWindows("20262027", Date.UTC(2026, 9, 14));
   expect(w).toEqual([["2026-09-15", "2026-09-28"], ["2026-09-29", "2026-10-12"], ["2026-10-13", "2026-10-26"]]);
+});
+
+it("scores nobody on a handful of games, and never mixes seasons", () => {
+  const line = (season: string, gamesPlayed: number) => ({ season, gamesPlayed });
+  const player = {
+    seasonStats: [line("20262027", 1), line("20252026", 70)],
+    goalieStats: [],
+    advancedStats: [{ season: "20262027" }, { season: "20252026" }],
+    impactStats: [{ season: "20262027" }],
+  };
+  expect(pickSeason(player, false, "20262027")).toEqual({
+    season: "20252026", stats: line("20252026", 70), goalie: undefined, advanced: { season: "20252026" }, impact: undefined,
+  });
+  expect(pickSeason({ ...player, seasonStats: [line("20262027", 1)] }, false, "20262027")).toBeNull();
+});
+
+it("measures a season in progress against the games played so far", () => {
+  expect(teamGamesSoFar(new Date("2026-12-24T12:00:00Z"))).toBe(35);
+  expect(teamGamesSoFar(new Date("2027-04-20T12:00:00Z"))).toBe(82);
+  expect(teamGamesSoFar(new Date("2026-08-01T12:00:00Z"))).toBe(82);
+  expect(Math.round(fullSeasonPace(31, new Date("2026-12-24T12:00:00Z")))).toBe(73);
 });

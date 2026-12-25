@@ -7,7 +7,7 @@ import { z } from "zod";
 import type { Prisma } from "@prisma/client";
 import { protectedProcedure, router } from "../trpc";
 import { prisma } from "@/lib/prisma";
-import { CURRENT_SEASON_END } from "@/lib/season";
+import { teamGamesSoFar, CURRENT_SEASON_END } from "@/lib/season";
 import { getLatestSeason } from "@/server/services/value-batch";
 import {
   getPositionGroup,
@@ -162,6 +162,7 @@ export const reportRouter = router({
             take: 1,
           },
           valueScores: {
+            where: { season },
             orderBy: { calculatedAt: "desc" as const },
             take: 1,
           },
@@ -249,6 +250,7 @@ export const reportRouter = router({
       if (contract) {
         const posGroup = getPositionGroup(player.position as Position);
         const valueInput: ValueInput = {
+          seasonGames: teamGamesSoFar(),
           player: { position: player.position as Position, age },
           contract: {
             aav: Number(contract.aav),

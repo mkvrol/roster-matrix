@@ -422,7 +422,7 @@ export default function ScoutPage() {
             </h2>
             <p className="mt-1 max-w-md text-center text-sm text-text-muted">
               Describe the type of player you need and I&apos;ll search our
-              database of 780+ NHL players to find the best fits.
+              database of NHL players to find the best fits.
             </p>
 
             <div className="mt-8 grid w-full max-w-2xl grid-cols-1 gap-2 sm:grid-cols-2">
@@ -562,7 +562,7 @@ export default function ScoutPage() {
         </form>
         <p className="mx-auto mt-1.5 max-w-3xl text-center text-[10px] text-text-muted">
           AI Scout searches {" "}
-          <span className="font-medium">780+ NHL players</span> in real time.
+          <span className="font-medium">NHL players</span> in real time.
           Press Enter to send, Shift+Enter for new line.
         </p>
       </div>

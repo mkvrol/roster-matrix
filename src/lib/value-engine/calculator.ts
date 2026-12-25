@@ -142,6 +142,9 @@ function calculateForwardScore(
 ): ValueScoreResult {
   const s = input.stats!;
   const adv = input.advanced;
+  const seasonGames = input.seasonGames ?? 82;
+  const penaltyPace =
+    adv?.penaltyDifferential == null ? null : (adv.penaltyDifferential * 82) / seasonGames;
   const b = BENCHMARKS.F;
   const gp = Math.max(s.gamesPlayed, 1);
   const ptsPer82 = per82(s.points, gp);
@@ -193,7 +196,7 @@ function calculateForwardScore(
   const shootRaw = rate(s.shots > 0 ? s.shootingPct : null, b.shootingPct);
 
   // 7. Durability (5%)
-  const gpPct = s.gamesPlayed / 82;
+  const gpPct = Math.min(1, s.gamesPlayed / seasonGames);
   const durScore = normalize(gpPct, b.gpPct.poor, b.gpPct.average, b.gpPct.elite);
 
   // 8. Age Curve (5%) — strengthened ELC/rookie bonus
@@ -207,7 +210,7 @@ function calculateForwardScore(
   const zoneScore =
     dzPct == null ? null : 50 + (dzPct > 52 ? normalize(dzPct, 52, 56, 65) * 0.5 : 0);
   const deployRaw = blend([
-    [rate(adv?.penaltyDifferential, b.penaltyDifferential), 0.6],
+    [rate(penaltyPace, b.penaltyDifferential), 0.6],
     [zoneScore, 0.4],
   ]);
 
@@ -265,6 +268,9 @@ function calculateDefenseScore(
 ): ValueScoreResult {
   const s = input.stats!;
   const adv = input.advanced;
+  const seasonGames = input.seasonGames ?? 82;
+  const penaltyPace =
+    adv?.penaltyDifferential == null ? null : (adv.penaltyDifferential * 82) / seasonGames;
   const b = BENCHMARKS.D;
   const gp = Math.max(s.gamesPlayed, 1);
   const ptsPer82 = per82(s.points, gp);
@@ -337,11 +343,11 @@ function calculateDefenseScore(
   const ageScore = clamp(Math.round(baseAgeScore * rookieBonus), 0, 100);
 
   // 8. Durability (5%)
-  const gpPct = s.gamesPlayed / 82;
+  const gpPct = Math.min(1, s.gamesPlayed / seasonGames);
   const durScore = normalize(gpPct, b.gpPct.poor, b.gpPct.average, b.gpPct.elite);
 
   // 9. Deployment Context (5%) — penalty differential + PK trust
-  const deployRaw = rate(adv?.penaltyDifferential, b.penaltyDifferential);
+  const deployRaw = rate(penaltyPace, b.penaltyDifferential);
 
   // 10. Win Impact (10%) — team performance with/without, clutch, high-impact games
   const imp = input.impact;
@@ -397,13 +403,16 @@ function calculateGoalieScore(
   aavM: number,
 ): ValueScoreResult {
   const g = input.goalie!;
+  const seasonGames = input.seasonGames ?? 82;
+  /** Turns totals so far into full-season totals. */
+  const pace = 82 / seasonGames;
   const b = BENCHMARKS.G;
 
   // 1. Goals saved above average, per dollar (22%)
   // Against the league's save percentage this season. The NHL doesn't publish
   // expected goals, so there is no shot-quality adjustment here.
   const gsaa = g.goalsAboveExpected;
-  const gsaaPerDollar = gsaa == null ? null : gsaa / aavM;
+  const gsaaPerDollar = gsaa == null ? null : (gsaa * pace) / aavM;
   const gsaaDollarScore = rate(gsaaPerDollar, b.gsaxPerMillion);
 
   // 2. High-Danger Save % (22%) — NHL shot tracking
@@ -425,7 +434,7 @@ function calculateGoalieScore(
   // 5. Workload Value (10%)
   // Games started relative to AAV — DON'T penalize goalies who play a lot, REWARD them.
   // A goalie who starts 60 games provides more value than one who starts 30.
-  const gsPerM = g.gamesStarted / aavM;
+  const gsPerM = (g.gamesStarted * pace) / aavM;
   const workloadScore = normalize(gsPerM, b.gsPerMillion.poor, b.gsPerMillion.average, b.gsPerMillion.elite);
 
   // 6. Win Contribution (8%)
@@ -434,7 +443,7 @@ function calculateGoalieScore(
   const winScore = normalize(winPct, b.winPct.poor, b.winPct.average, b.winPct.elite);
 
   // 7. Durability (7%)
-  const gpPct = g.gamesPlayed / 82;
+  const gpPct = Math.min(1, g.gamesPlayed / seasonGames);
   const durScore = normalize(gpPct, b.gpPct.poor, b.gpPct.average, b.gpPct.elite);
 
   // 8. Win Impact (10%) — team record when this goalie starts vs backup
@@ -468,7 +477,7 @@ function calculateGoalieScore(
   // average goalies making elite money ($8M+).
   // This is handled by the recalibrated benchmarks above.
 
-  const war = estimateGoalieWAR(g.gamesPlayed, g.gamesStarted, svAdjusted, g.goalsAboveExpected, g.wins);
+  const war = estimateGoalieWAR(g.gamesPlayed, g.gamesStarted * pace, svAdjusted, gsaa == null ? undefined : gsaa * pace, g.wins * pace);
 
   return {
     overall,

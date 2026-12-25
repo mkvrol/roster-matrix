@@ -5,7 +5,7 @@
 
 import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
-import { CURRENT_SEASON_START, seasonKeyStartYear, toSeasonKey } from "@/lib/season";
+import { CURRENT_SEASON_START, seasonKeyStartYear, teamGamesSoFar, toSeasonKey } from "@/lib/season";
 import { notifyScoreChanges } from "@/server/services/notifications";
 import {
   calculateValueScore,
@@ -42,7 +42,7 @@ export async function calculateAllValueScores(
   );
 
   // This season may fall back to the previous one for a player who hasn't
-  // played yet. A past season is scored on that season alone.
+  // played enough yet. A past season is scored on that season alone.
   const startYear = seasonKeyStartYear(targetSeason);
   const isCurrent = startYear === CURRENT_SEASON_START;
   const seasons = isCurrent ? [targetSeason, toSeasonKey(startYear - 1)] : [targetSeason];
@@ -76,33 +76,18 @@ export async function calculateAllValueScores(
 
     const posGroup = getPositionGroup(player.position as Position);
 
-    // Prefer current season stats; fall back to most recent season
-    const stats =
-      player.seasonStats.find((s) => s.season === targetSeason) ??
-      player.seasonStats[0];
-    const goalie =
-      player.goalieStats.find((s) => s.season === targetSeason) ??
-      player.goalieStats[0];
-    const advanced =
-      player.advancedStats.find((s) => s.season === targetSeason) ??
-      player.advancedStats[0];
-    const impact =
-      player.impactStats.find((s) => s.season === targetSeason) ??
-      player.impactStats[0];
-
-    if (posGroup === "G" && !goalie) {
+    const line = pickSeason(player, posGroup === "G", targetSeason);
+    if (!line) {
       skipped++;
       continue;
     }
-    if (posGroup !== "G" && !stats) {
-      skipped++;
-      continue;
-    }
+    const { stats, goalie, advanced, impact } = line;
 
     try {
       const input = buildValueInput(
         player, contract, stats, goalie, advanced, impact,
         isCurrent ? new Date() : new Date(Date.UTC(startYear + 1, 1, 1)),
+        gamesIn(line.season),
       );
       const result = calculateValueScore(input);
       scores.push({ playerId: player.id, result });
@@ -210,25 +195,13 @@ export async function calculateSinglePlayerScore(
   if (!contract) throw new Error("Player has no contract data");
 
   const posGroup = getPositionGroup(player.position as Position);
-  const stats =
-    player.seasonStats.find((s) => s.season === targetSeason) ??
-    player.seasonStats[0];
-  const goalie =
-    player.goalieStats.find((s) => s.season === targetSeason) ??
-    player.goalieStats[0];
-  const advanced =
-    player.advancedStats.find((s) => s.season === targetSeason) ??
-    player.advancedStats[0];
-  const impact =
-    player.impactStats.find((s) => s.season === targetSeason) ??
-    player.impactStats[0];
+  const line = pickSeason(player, posGroup === "G", targetSeason);
+  if (!line) throw new Error("Not enough games to score");
 
-  if (posGroup === "G" && !goalie)
-    throw new Error("Goalie has no stats for this season");
-  if (posGroup !== "G" && !stats)
-    throw new Error("Player has no stats for this season");
-
-  const input = buildValueInput(player, contract, stats, goalie, advanced, impact);
+  const { stats, goalie, advanced, impact } = line;
+  const input = buildValueInput(
+    player, contract, stats, goalie, advanced, impact, new Date(), gamesIn(line.season),
+  );
   const result = calculateValueScore(input);
   const componentScores = mapComponentScores(
     result.meta.positionGroup,
@@ -273,6 +246,45 @@ export async function calculateHistoricalValueScores(): Promise<BatchResult[]> {
 }
 
 // ── Helpers ──
+
+/** Team games behind a season's stats: all 82, or those played so far this year. */
+const gamesIn = (season: string) =>
+  season === toSeasonKey(CURRENT_SEASON_START) ? teamGamesSoFar() : 82;
+
+/** Fewer games than this say too little to score: one good night isn't value. */
+export const MIN_SKATER_GAMES = 10;
+export const MIN_GOALIE_GAMES = 5;
+
+/**
+ * The season to score a player on: the target, or the newest loaded one with
+ * enough games. Every number comes from that same season.
+ */
+export function pickSeason<
+  S extends { season: string; gamesPlayed: number },
+  G extends { season: string; gamesPlayed: number },
+  A extends { season: string },
+  I extends { season: string },
+>(
+  player: { seasonStats: S[]; goalieStats: G[]; advancedStats: A[]; impactStats: I[] },
+  isGoalie: boolean,
+  target: string,
+) {
+  const lines: (S | G)[] = isGoalie ? player.goalieStats : player.seasonStats;
+  const minimum = isGoalie ? MIN_GOALIE_GAMES : MIN_SKATER_GAMES;
+  const enough = lines
+    .filter((l) => l.gamesPlayed >= minimum && l.season <= target)
+    .sort((a, b) => b.season.localeCompare(a.season))[0];
+  if (!enough) return null;
+  const same = <T extends { season: string }>(rows: T[]) =>
+    rows.find((r) => r.season === enough.season);
+  return {
+    season: enough.season,
+    stats: same(player.seasonStats),
+    goalie: same(player.goalieStats),
+    advanced: same(player.advancedStats),
+    impact: same(player.impactStats),
+  };
+}
 
 /** The contract covering a season (the current one by default), or none. */
 export function pickContract<T extends { startYear: number; endYear: number }>(
@@ -392,11 +404,13 @@ function buildValueInput(
     onIceGoalsAgainstPer60: unknown;
   } | undefined,
   asOf = new Date(),
+  seasonGames = 82,
 ): ValueInput {
   const posGroup = getPositionGroup(player.position as Position);
   const age = getAgeFromBirthDate(player.birthDate, asOf);
 
   const input: ValueInput = {
+    seasonGames,
     player: { position: player.position as Position, age },
     contract: {
       aav: Number(contract.aav),

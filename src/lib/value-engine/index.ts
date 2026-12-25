@@ -121,6 +121,8 @@ export interface ValueInput {
   contract: ContractInput;
   goalie?: GoalieStatsInput;
   impact?: WinImpactInput;
+  /** Games the team has played in the season these stats cover. Default: 82. */
+  seasonGames?: number;
 }
 
 // ── Output types ──

@@ -3,7 +3,7 @@
 // Find comparable contracts and rank value
 // ──────────────────────────────────────────────
 
-import { CURRENT_SEASON_START, toSeasonKey } from "@/lib/season";
+import { teamGamesSoFar, CURRENT_SEASON_START, toSeasonKey } from "@/lib/season";
 import type { PrismaClient } from "@prisma/client";
 import type {
   Position,
@@ -95,6 +95,7 @@ export async function findComparableContracts(
 
     // Build ValueInput for this peer
     const peerInput: ValueInput = {
+      seasonGames: teamGamesSoFar(),
       player: { position: p.position as Position, age: playerAge },
       contract: {
         aav: Number(contract.aav),

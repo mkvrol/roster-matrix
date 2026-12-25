@@ -6,7 +6,7 @@
 import { z } from "zod";
 import { protectedProcedure, router } from "../trpc";
 import { prisma } from "@/lib/prisma";
-import { CURRENT_SEASON_END, formatSeasonLabel } from "@/lib/season";
+import { teamGamesSoFar, CURRENT_SEASON_END, formatSeasonLabel } from "@/lib/season";
 import { getLatestSeason } from "@/server/services/value-batch";
 import {
   getPositionGroup,
@@ -117,6 +117,7 @@ function buildPlayerValueInput(
   const posGroup = getPositionGroup(position as Position);
 
   const input: ValueInput = {
+    seasonGames: teamGamesSoFar(),
     player: { position: position as Position, age },
     contract: {
       aav: Number(contract.aav),
@@ -370,6 +371,7 @@ export const playerRouter = router({
             take: 1,
           },
           valueScores: {
+            where: { season },
             orderBy: { calculatedAt: "desc" as const },
             take: 1,
           },
@@ -705,6 +707,7 @@ export const playerRouter = router({
           goalieStats: { where: { season }, take: 1 },
           advancedStats: { where: { season }, take: 1 },
           valueScores: {
+            where: { season },
             orderBy: { calculatedAt: "desc" as const },
             take: 1,
           },
@@ -866,6 +869,7 @@ export const playerRouter = router({
           goalieStats: { where: { season }, take: 1 },
           advancedStats: { where: { season }, take: 1 },
           valueScores: {
+            where: { season },
             orderBy: { calculatedAt: "desc" as const },
             take: 1,
           },
@@ -1350,7 +1354,10 @@ export const playerRouter = router({
         workloadData,
         creaseShare,
         aavBenchmark,
-        isStarter: player.goalieStats[0]?.gamesStarted >= 40,
+        isStarter:
+          (creaseShare?.partners ?? []).every(
+            (p) => p.gamesStarted <= player.goalieStats[0].gamesStarted,
+          ),
       };
     }),
 });

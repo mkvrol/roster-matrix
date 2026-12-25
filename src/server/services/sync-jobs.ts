@@ -9,7 +9,7 @@ import { syncContracts } from "@/server/services/contract-sync";
 import { syncImpactStats } from "@/server/services/impact-sync";
 import { FIRST_ADVANCED_SEASON } from "@/server/services/nhl-api/advanced-sync";
 import { syncSeasonStats } from "@/server/services/nhl-api/current-season-sync";
-import { removeMadeUpData } from "@/server/services/remove-made-up-data";
+import { removeMadeUpData, removeOldAlerts } from "@/server/services/remove-made-up-data";
 import { syncRosters } from "@/server/services/roster-sync";
 import { syncStats } from "@/server/services/nhl-api/stats-sync";
 import {
@@ -23,7 +23,7 @@ const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 
 /** Raise when a job starts writing data differently, to force one fresh run. */
-export const JOB_VERSION = 5;
+export const JOB_VERSION = 6;
 /** Functions are killed at 5 minutes, so an older "started" run is dead. */
 const RUNNING_WINDOW_MS = 6 * MINUTE;
 const RETRY_AFTER_FAILURE_MS = 30 * MINUTE;
@@ -39,8 +39,8 @@ async function runStats() {
 }
 
 const HISTORY_JOB = "cron-history-sync";
-/** 2: version 1 scored seasons before the real contracts had loaded */
-const HISTORY_VERSION = 2;
+/** 3: players need a minimum number of games to get a score */
+const HISTORY_VERSION = 3;
 
 /** Next past season to reload from the NHL, newest first; null when all are done. */
 export function nextHistorySeason(done: Set<string>, start = CURRENT_SEASON_START): string | null {
@@ -86,6 +86,7 @@ interface Job {
 
 export const JOBS = {
   cleanup: { jobName: "remove-made-up-data", maxAgeMs: Infinity, run: removeMadeUpData, version: 1 },
+  alerts: { jobName: "remove-old-alerts", maxAgeMs: Infinity, run: removeOldAlerts, version: 1 },
   rosters: { jobName: "cron-roster-sync", maxAgeMs: 12 * HOUR, run: syncRosters },
   contracts: { jobName: "cron-contract-sync", maxAgeMs: 6 * HOUR, run: runContracts },
   stats: { jobName: "cron-stats-sync", maxAgeMs: 6 * HOUR, run: runStats },
